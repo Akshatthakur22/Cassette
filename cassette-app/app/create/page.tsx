@@ -1,3 +1,4 @@
+import { SITE_URL } from "@/app/lib/site";
 import type { Metadata } from "next";
 import CreateStartClient from "./CreateStartClient";
 
@@ -7,13 +8,13 @@ export const metadata: Metadata = {
   title: "Create Digital Mixtape Online — 3D Retro Tape Maker | CASSETTE",
   description: "Curate songs from YouTube, record custom voice messages, write handwritten liner notes, and share an interactive 3D mixtape gift link.",
   alternates: {
-    canonical: "https://cassette-share.vercel.app/create",
+    canonical: `${SITE_URL}/create`,
   },
   robots: { index: true, follow: true },
   openGraph: {
     title: "Create Digital Mixtape Online — CASSETTE",
     description: "Make a nostalgic 3D digital mixtape with YouTube tracks and voice notes.",
-    url: "https://cassette-share.vercel.app/create",
+    url: `${SITE_URL}/create`,
     type: "website",
     images: [{ url: "/api/og-image?title=Create%20a%20Tape&sender=You&recipient=Someone&style=classic", width: 1200, height: 630 }],
   },

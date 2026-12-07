@@ -1,3 +1,4 @@
+import { SITE_URL } from "@/app/lib/site";
 import React from "react";
 import type { Metadata } from "next";
 
@@ -5,12 +6,12 @@ export const metadata: Metadata = {
   title: "Privacy Policy & Data Security Compliance — CASSETTE",
   description: "Learn how Cassette handles user privacy, data security, personal voice recordings, and YouTube API Services compliance in accordance with Google Privacy Policy.",
   alternates: {
-    canonical: "https://cassette-share.vercel.app/privacy",
+    canonical: `${SITE_URL}/privacy`,
   },
   openGraph: {
     title: "Privacy Policy — CASSETTE",
     description: "Cassette data privacy policy and YouTube API compliance standards.",
-    url: "https://cassette-share.vercel.app/privacy",
+    url: `${SITE_URL}/privacy`,
     type: "website",
   },
   twitter: {

@@ -1,5 +1,6 @@
 "use client";
 
+import { SITE_URL } from "@/app/lib/site";
 import { useState } from "react";
 import { getQuickQRCodeUrl } from "@/app/lib/qr-code";
 import Image from "next/image";
@@ -13,7 +14,7 @@ interface QRCodeShareProps {
 export function QRCodeShare({ publicId, tapeName, size = 300 }: QRCodeShareProps) {
   const [copied, setCopied] = useState(false);
   const qrUrl = getQuickQRCodeUrl(publicId, size);
-  const tapeUrl = `${process.env.NEXT_PUBLIC_DOMAIN || "https://cassette-share.vercel.app"}/t/${publicId}`;
+  const tapeUrl = `${SITE_URL}/t/${publicId}`;
 
   const handleDownload = async () => {
     try {

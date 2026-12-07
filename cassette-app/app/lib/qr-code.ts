@@ -1,3 +1,4 @@
+import { SITE_URL } from "@/app/lib/site";
 /**
  * QR Code generation and URL utilities
  * Using qrcode.react library (lightweight, no external API)
@@ -15,7 +16,7 @@ export interface QRCodeData {
  * Generate QR code URL for tape sharing
  */
 export function generateTapeQRCodeUrl(publicId: string): string {
-  const baseUrl = process.env.NEXT_PUBLIC_DOMAIN || "https://cassette-share.vercel.app";
+  const baseUrl = SITE_URL;
   return `${baseUrl}/t/${publicId}`;
 }
 

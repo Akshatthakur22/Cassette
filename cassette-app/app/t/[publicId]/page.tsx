@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { getTapeByPublicId } from "@/app/actions/tape";
 import { ImagePreloader } from "@/app/components/ImagePreloader";
 import TapeViewClient from "@/app/components/TapeViewClient";
+import { SITE_URL } from "@/app/lib/site";
 import { getStableImageNumber } from "@/app/lib/accessibility";
 
 // Opt out of static optimization for this dynamic route
@@ -27,7 +28,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       ? `A digital mixtape from ${tape.senderName}.`
       : "Open your tape on CASSETTE.";
 
-    const domain = process.env.NEXT_PUBLIC_DOMAIN || "http://localhost:3000";
+    const domain = SITE_URL;
     const ogImage = new URL(`/api/og-image`, domain);
     ogImage.searchParams.set("title", tape.title ?? title);
     ogImage.searchParams.set("recipient", tape.recipientName ?? "You");

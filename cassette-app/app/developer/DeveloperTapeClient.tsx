@@ -1,5 +1,6 @@
 "use client";
 
+import { SITE_URL, SITE_HOST } from "@/app/lib/site";
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 
@@ -356,7 +357,7 @@ export default function DeveloperTapeClient() {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
             {/* Spine 1 */}
             <a
-              href="https://cassette-share.vercel.app"
+              href={SITE_URL}
               target="_blank"
               rel="noopener noreferrer"
               className="bg-[#2A2521] text-[#EEE3D0] p-6 min-h-[190px] flex flex-col justify-between relative shadow-xl rounded-sm transition-all duration-300 hover:-translate-y-1 hover:shadow-2xl text-left block no-underline group"
@@ -593,12 +594,12 @@ export default function DeveloperTapeClient() {
                   Cassette URL
                 </span>
                 <a
-                  href="https://cassette-share.vercel.app"
+                  href={SITE_URL}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="text-[#EEE3D0] hover:text-[#C6923F] transition-colors font-semibold no-underline"
                 >
-                  cassette-share.vercel.app
+                  {SITE_HOST}
                 </a>
               </div>
             </div>

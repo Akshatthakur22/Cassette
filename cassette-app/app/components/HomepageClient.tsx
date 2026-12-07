@@ -1,5 +1,6 @@
 "use client";
 
+import { SITE_URL } from "@/app/lib/site";
 import { motion } from "framer-motion";
 import Link from "next/link";
 import CassetteShelf, { type ShelfTape } from "./CassetteShelf";
@@ -602,21 +603,21 @@ function FAQSection() {
                 position: 1,
                 name: "Search & Pick Songs",
                 text: "Find your favorite songs or playlists on YouTube and add them to Side A or Side B of your tape.",
-                url: "https://cassette-share.vercel.app/create",
+                url: `${SITE_URL}/create`,
               },
               {
                 "@type": "HowToStep",
                 position: 2,
                 name: "Write Personal Notes & Voice Messages",
                 text: "Add handwritten liner notes for each song, record personal voice notes directly in your browser, and choose a cassette tape design.",
-                url: "https://cassette-share.vercel.app/create",
+                url: `${SITE_URL}/create`,
               },
               {
                 "@type": "HowToStep",
                 position: 3,
                 name: "Send the Tape Link",
                 text: "Share your private tape link with someone special or feature it on the public community shelf.",
-                url: "https://cassette-share.vercel.app/create",
+                url: `${SITE_URL}/create`,
               },
             ],
           }),

@@ -1,3 +1,4 @@
+import { SITE_URL } from "@/app/lib/site";
 import React from "react";
 import type { Metadata } from "next";
 import DeveloperTapeClient from "./DeveloperTapeClient";
@@ -6,12 +7,12 @@ export const metadata: Metadata = {
   title: "Akshat Thakur — Full-Stack Developer & Creator of Cassette",
   description: "Developer tape profile of Akshat Thakur. Full-stack software developer building Cassette, MailMyCertificate, Priya Sarvutthan, and SafeExam.",
   alternates: {
-    canonical: "https://cassette-share.vercel.app/developer",
+    canonical: `${SITE_URL}/developer`,
   },
   openGraph: {
     title: "Akshat Thakur — Full-Stack Developer & Creator of Cassette",
     description: "Full-stack software developer building nostalgic, tactile web experiences.",
-    url: "https://cassette-share.vercel.app/developer",
+    url: `${SITE_URL}/developer`,
     images: [{ url: "/api/og-image?title=Akshat%20Thakur&sender=Developer&recipient=You&style=classic", width: 1200, height: 630 }],
   },
   twitter: {
@@ -27,7 +28,7 @@ export default function DeveloperPage() {
     "@type": "Person",
     name: "Akshat Thakur",
     jobTitle: "Full-Stack Software Developer",
-    url: "https://cassette-share.vercel.app/developer",
+    url: `${SITE_URL}/developer`,
     knowsAbout: ["Web Development", "Next.js", "React", "TypeScript", "Audio Engineering", "Prisma"],
     sameAs: [
       "https://github.com/akshatthakur22",

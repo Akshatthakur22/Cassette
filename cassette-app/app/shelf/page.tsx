@@ -1,3 +1,4 @@
+import { SITE_URL } from "@/app/lib/site";
 import { Metadata } from "next";
 import { searchPublicTapes, getAvailableStyles, getAvailableRelationships, getPublicTapeCount } from "@/app/lib/shelf-discovery";
 import CassetteShelf from "@/app/components/CassetteShelf";
@@ -8,7 +9,7 @@ export const metadata: Metadata = {
   title: "Public Mixtape Shelf — Discover Community Tapes | CASSETTE",
   description: "Browse public digital mixtapes created with love by people worldwide. Find mood-based playlists, retro Y2K tapes, and personal songs.",
   alternates: {
-    canonical: "https://cassette-share.vercel.app/shelf",
+    canonical: `${SITE_URL}/shelf`,
   },
   openGraph: {
     title: "Public Mixtape Shelf — CASSETTE",

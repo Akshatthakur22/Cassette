@@ -1,3 +1,4 @@
+import { SITE_URL } from "@/app/lib/site";
 /**
  * POST /api/media-assets/upload
  * Fast-track upload endpoint for direct MP3 uploads
@@ -200,7 +201,7 @@ export async function POST(request: NextRequest) {
         { url: null };
 
       const playbackUrl = r2Service?.url || 
-        `https://cassette-share.vercel.app/api/media-assets/${mediaAssetId}/stream`;
+        `${SITE_URL}/api/media-assets/${mediaAssetId}/stream`;
 
       console.log("[DIRECT_UPLOAD] Upload complete");
 

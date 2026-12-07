@@ -1,3 +1,4 @@
+import { SITE_URL } from "@/app/lib/site";
 import { getPublicTapes } from "./actions/tape";
 import { ImagePreloader } from "@/app/components/ImagePreloader";
 import HomepageClient from "./components/HomepageClient";
@@ -21,12 +22,12 @@ export const metadata: Metadata = {
   title: "CASSETTE — Make & Send Interactive Digital Mixtapes Online",
   description: "Create a nostalgic digital mixtape for someone special. Add YouTube songs, record personal voice notes, write handwritten liner notes, and send an interactive 3D cassette link.",
   alternates: {
-    canonical: "https://cassette-share.vercel.app",
+    canonical: SITE_URL,
   },
   openGraph: {
     title: "CASSETTE — Put your feelings on tape ❤️",
     description: "A no-signup digital mixtape maker. Pick songs, record voice notes, write handwritten liner notes, send a link.",
-    url: "https://cassette-share.vercel.app",
+    url: SITE_URL,
     type: "website",
     images: [{ url: "/api/og-image?title=CASSETTE&sender=Someone&recipient=You&style=classic", width: 1200, height: 630 }],
   },
