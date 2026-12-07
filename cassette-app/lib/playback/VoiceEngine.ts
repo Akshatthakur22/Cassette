@@ -1,4 +1,4 @@
-import { PlaybackEngine, PlaybackTrack, PlaybackState } from "./types";
+import { EngineUpdate, PlaybackEngine, PlaybackTrack } from "./types";
 
 function resolveVoiceUrl(providerTrackId: string): string {
   if (!providerTrackId) return "";
@@ -19,7 +19,7 @@ function resolveVoiceUrl(providerTrackId: string): string {
 
 export class VoiceEngine implements PlaybackEngine {
   private audio: HTMLAudioElement | null = null;
-  private stateChangeCb: ((partial: Partial<PlaybackState>) => void) | null = null;
+  private stateChangeCb: ((update: EngineUpdate) => void) | null = null;
   private isDestroyed = false;
 
   constructor() {
@@ -69,11 +69,7 @@ export class VoiceEngine implements PlaybackEngine {
   };
 
   private handleEnded = () => {
-    this.emitState({
-      isPlaying: false,
-      isBuffering: false,
-      currentTime: this.audio?.duration || this.audio?.currentTime || 0,
-    });
+    this.emitState({ isPlaying: false, isBuffering: false, ended: true });
   };
 
   private handleWaiting = () => {
@@ -90,16 +86,17 @@ export class VoiceEngine implements PlaybackEngine {
 
   private handleError = (e: Event) => {
     console.error("[VoiceEngine] Audio error event:", e);
-    this.emitState({ isPlaying: false, isBuffering: false });
+    if (!this.audio || !this.audio.getAttribute("src")) return;
+    this.emitState({ isPlaying: false, isBuffering: false, failed: "voice note could not be played" });
   };
 
-  private emitState(partial: Partial<PlaybackState>) {
+  private emitState(update: EngineUpdate) {
     if (this.stateChangeCb && !this.isDestroyed) {
-      this.stateChangeCb(partial);
+      this.stateChangeCb(update);
     }
   }
 
-  onStateChange(cb: (partial: Partial<PlaybackState>) => void): void {
+  onStateChange(cb: (update: EngineUpdate) => void): void {
     this.stateChangeCb = cb;
   }
 
@@ -124,7 +121,12 @@ export class VoiceEngine implements PlaybackEngine {
       await this.audio.play();
     } catch (err) {
       console.error("[VoiceEngine] Play error:", err);
-      this.emitState({ isPlaying: false });
+      const name = (err as DOMException)?.name;
+      if (name === "NotAllowedError") {
+        this.emitState({ isPlaying: false, needsInteraction: true });
+      } else if (name !== "AbortError") {
+        this.emitState({ isPlaying: false, failed: String(err) });
+      }
     }
   }
 

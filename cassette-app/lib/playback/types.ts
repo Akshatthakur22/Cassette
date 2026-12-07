@@ -21,7 +21,20 @@ export interface PlaybackState {
   duration: number;      // seconds
   side: "A" | "B";
   isBuffering: boolean;
+  /** The browser blocked programmatic playback; the user has to tap the player. */
+  needsInteraction: boolean;
+  /** Title of the last track that could not be played, for a short notice. */
+  lastFailedTitle: string | null;
 }
+
+/**
+ * What an engine reports. `ended` and `failed` are one-shot signals that the
+ * controller turns into a track-end event instead of storing them in state.
+ */
+export type EngineUpdate = Partial<PlaybackState> & {
+  ended?: boolean;
+  failed?: string;
+};
 
 export interface PlaybackEngine {
   load(track: PlaybackTrack): Promise<void>;
@@ -29,7 +42,21 @@ export interface PlaybackEngine {
   pause(): Promise<void>;
   seek(seconds: number): Promise<void>;
   destroy(): void;
-  onStateChange(cb: (partial: Partial<PlaybackState>) => void): void;
+  onStateChange(cb: (update: EngineUpdate) => void): void;
 }
 
 export type PlaybackListener = (state: PlaybackState) => void;
+
+export interface TrackEndEvent {
+  track: PlaybackTrack;
+  reason: "ended" | "error";
+  error?: string;
+}
+
+export type TrackEndListener = (event: TrackEndEvent) => void;
+
+/** Who decides what "next" and "previous" mean (side A/B rules, end of tape). */
+export interface PlaybackNavigator {
+  next(): void;
+  previous(): void;
+}

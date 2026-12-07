@@ -9,19 +9,12 @@ import { updateBackgroundPlaybackState, initBackgroundPlayback } from "@/app/lib
 import { playbackController } from "@/lib/playback/PlaybackController";
 import { usePlaybackState } from "@/lib/playback/usePlaybackState";
 import { PlaybackTrack } from "@/lib/playback/types";
-import { AudioTrackDisplay } from "./AudioTrackDisplay";
 
 interface PlayerBarProps {
   tracks: Track[];
   currentIndex: number;
-  isPlaying?: boolean;
   progress?: number;
-  onPlay?: () => void;
-  onPause?: () => void;
-  onNext?: () => void;
-  onPrev?: () => void;
   onSeek?: (ratio: number) => void;
-  onTrackSelect?: (index: number) => void;
   onTimeUpdate?: (elapsedSec: number, durationSec: number) => void;
   accentColor?: string;
 }
@@ -224,14 +217,8 @@ function HardwareButton({
 export default function PlayerBar({
   tracks,
   currentIndex,
-  isPlaying: propIsPlaying,
   progress: propProgress,
-  onPlay,
-  onPause,
-  onNext,
-  onPrev,
   onSeek,
-  onTrackSelect,
   onTimeUpdate,
   accentColor = "#D4882A",
 }: PlayerBarProps) {
@@ -260,6 +247,9 @@ export default function PlayerBar({
 
   const activeTrack = playbackState.currentTrack || mappedQueue[currentIndex] || null;
   const isPlaying = playbackState.isPlaying;
+  // "Active" covers loading too, so the button shows pause (and can cancel)
+  // while a song is starting instead of inviting more clicks.
+  const isActive = playbackState.isPlaying || playbackState.isBuffering;
   const currentTime = playbackState.currentTime;
   const duration = playbackState.duration || activeTrack?.durationSec || 0;
   const progress = isDragging
@@ -285,13 +275,34 @@ export default function PlayerBar({
 
   // Sync track selection with controller if changed externally
   const currentTrackIdRef = useRef<string | null>(null);
+  // The tape view starts playback itself (playTrack); this only points an idle
+  // player at the selected track so Play starts the right one.
   useEffect(() => {
     const targetTrack = mappedQueue[currentIndex];
-    if (targetTrack && targetTrack.id !== currentTrackIdRef.current) {
-      currentTrackIdRef.current = targetTrack.id;
+    if (!targetTrack || targetTrack.id === currentTrackIdRef.current) return;
+    currentTrackIdRef.current = targetTrack.id;
+    const s = playbackController.getState();
+    if (s.currentTrack?.id !== targetTrack.id && !s.isPlaying && !s.isBuffering) {
       playbackController.setQueue(mappedQueue, currentIndex);
     }
   }, [currentIndex, mappedQueue]);
+
+  // Stop audio when leaving the tape (client-side navigation keeps the singleton alive).
+  useEffect(() => {
+    return () => playbackController.reset();
+  }, []);
+
+  // A browser that blocks scripted playback needs a tap on the YouTube player
+  // itself, so reveal it in that case.
+  const videoVisible =
+    showVideo || (playbackState.needsInteraction && activeTrack?.provider === "youtube");
+
+  // Short-lived "skipped" notice when a song can't be played.
+  useEffect(() => {
+    if (!playbackState.lastFailedTitle) return;
+    const t = setTimeout(() => playbackController.clearFailureNotice(), 4000);
+    return () => clearTimeout(t);
+  }, [playbackState.lastFailedTitle]);
 
   // Debounced play/pause handler to prevent rapid clicks
   const handlePlayPause = useCallback(() => {
@@ -300,23 +311,18 @@ export default function PlayerBar({
     setIsButtonDisabled(true);
     playClickSound(true);
 
-    if (isPlaying) {
+    if (isActive) {
       playbackController.pause();
-      onPause?.();
     } else {
-      if (activeTrack) {
-        playbackController.playTrack(activeTrack, mappedQueue);
-      } else {
-        playbackController.play();
-      }
-      onPlay?.();
+      // Resumes a paused song; starts the selected one if nothing is loaded.
+      playbackController.play();
     }
 
     if (playbackTimeoutRef.current) clearTimeout(playbackTimeoutRef.current);
     playbackTimeoutRef.current = setTimeout(() => {
       setIsButtonDisabled(false);
     }, 300);
-  }, [isPlaying, activeTrack, mappedQueue, onPlay, onPause, isButtonDisabled]);
+  }, [isActive, isButtonDisabled]);
 
   // Cleanup
   useEffect(() => {
@@ -336,29 +342,25 @@ export default function PlayerBar({
       if (e.code === "Space") {
         e.preventDefault();
         playClickSound(true);
-        if (isPlaying) {
+        if (isActive) {
           playbackController.pause();
-          onPause?.();
         } else {
           playbackController.play();
-          onPlay?.();
         }
       } else if (e.code === "ArrowRight" && e.shiftKey) {
         e.preventDefault();
         playSkipSound(true);
         playbackController.next();
-        onNext?.();
       } else if (e.code === "ArrowLeft" && e.shiftKey) {
         e.preventDefault();
         playSkipSound(true);
         playbackController.previous();
-        onPrev?.();
       }
     };
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isPlaying, onPlay, onPause, onNext, onPrev]);
+  }, [isActive]);
 
   // ── Explicit Seek Handler (User-Initiated Only) ─────────────────────────
   const handleExplicitSeek = useCallback(
@@ -479,20 +481,20 @@ export default function PlayerBar({
             <HardwareButton
               size="lg"
               onClick={handlePlayPause}
-              aria-label={isPlaying ? "Pause" : "Play"}
-              active={isPlaying}
+              aria-label={isActive ? "Pause" : "Play"}
+              active={isActive}
               color={accentColor}
               disabled={isButtonDisabled}
             >
               <AnimatePresence mode="wait">
                 <motion.div
-                  key={isPlaying ? "pause" : "play"}
+                  key={isActive ? "pause" : "play"}
                   initial={{ opacity: 0, scale: 0.55 }}
                   animate={{ opacity: 1, scale: 1 }}
                   exit={{ opacity: 0, scale: 0.55 }}
                   transition={{ duration: 0.09 }}
                 >
-                  {isPlaying ? <PauseIcon size={18} /> : <PlayIcon size={18} />}
+                  {isActive ? <PauseIcon size={18} /> : <PlayIcon size={18} />}
                 </motion.div>
               </AnimatePresence>
             </HardwareButton>
@@ -503,7 +505,6 @@ export default function PlayerBar({
                 playClickSound(true);
                 playbackController.pause();
                 playbackController.seek(0);
-                onPause?.();
               }}
               aria-label="Stop"
               color="#C03030"
@@ -606,7 +607,6 @@ export default function PlayerBar({
               onClick={() => {
                 playSkipSound(true);
                 playbackController.previous();
-                onPrev?.();
               }}
               aria-label="Previous track"
               title="Previous"
@@ -619,7 +619,6 @@ export default function PlayerBar({
               onClick={() => {
                 playSkipSound(true);
                 playbackController.next();
-                onNext?.();
               }}
               aria-label="Next track"
               title="Next"
@@ -699,29 +698,29 @@ export default function PlayerBar({
           )}
         </AnimatePresence>
 
-        {/* ── AUDIO FRAME FOR YOUTUBE TRACKS ──────────────────────── */}
-        <AnimatePresence>
-          {isPlaying && activeTrack.provider === "youtube" && (
-            <AudioTrackDisplay
-              mediaAssetId={activeTrack.providerTrackId}
-              title={activeTrack.title}
-              artist={activeTrack.artist || "Unknown"}
-              thumbnailUrl={activeTrack.artworkUrl}
-              isPlaying={isPlaying}
-              allMediaAssetIds={mappedQueue.map(t => t.providerTrackId)}
-              currentTrackIndex={currentIndex}
-            />
-          )}
-        </AnimatePresence>
+        {/* ── PLAYBACK NOTICES ─────────────────────────────────────── */}
+        {(playbackState.needsInteraction || playbackState.lastFailedTitle) && (
+          <p
+            role="status"
+            className="text-center text-[11px] px-4 pb-2"
+            style={{ color: "#E8DCC8", fontFamily: "monospace" }}
+          >
+            {playbackState.needsInteraction
+              ? activeTrack.provider === "youtube"
+                ? "Tap the video below to start the song."
+                : "Tap play to start the song."
+              : `Couldn't play "${playbackState.lastFailedTitle}" — skipped.`}
+          </p>
+        )}
       </div>
 
       {/* ── YOUTUBE PLAYER CONTAINER ────────────────────────────────────────── */}
       <div
         style={{
           background: "#0E0C08",
-          borderTop: showVideo ? "1px solid rgba(255,255,255,0.035)" : "none",
+          borderTop: videoVisible ? "1px solid rgba(255,255,255,0.035)" : "none",
           overflow: "hidden",
-          maxHeight: showVideo ? 220 : 0,
+          maxHeight: videoVisible ? 220 : 0,
           transition: "max-height 0.35s cubic-bezier(0.22,1,0.36,1)",
         }}
       >

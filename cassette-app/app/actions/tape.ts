@@ -715,7 +715,8 @@ export async function getTapeByPublicId(publicId: string): Promise<PublicTape | 
     }
 
     console.log(`[getTapeByPublicId] >>> RETURN TAPE - Published tape with ${tape.tracks.length} tracks`);
-    return tape;
+    const { withPlayableTracks } = await import("@/app/lib/playable-tracks");
+    return { ...tape, tracks: await withPlayableTracks(tape.tracks) };
   } catch (error) {
     console.error(`[getTapeByPublicId] >>> ERROR:`, error);
     throw error;

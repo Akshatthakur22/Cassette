@@ -19,29 +19,6 @@ export default function TapeDemoClient() {
 
   const currentTrack: Track | undefined = tape.tracks[currentIndex];
 
-  const handleNext = useCallback(() => {
-    setProgress(0);
-    setCurrentIndex(prev => {
-      const next = prev + 1;
-      if (next < tape.tracks.length) {
-        // Sync side
-        setSide(tape.tracks[next].side);
-        return next;
-      }
-      setIsPlaying(false);
-      return prev;
-    });
-  }, [tape.tracks]);
-
-  const handlePrev = useCallback(() => {
-    setProgress(0);
-    setCurrentIndex(prev => {
-      const next = Math.max(0, prev - 1);
-      setSide(tape.tracks[next].side);
-      return next;
-    });
-  }, [tape.tracks]);
-
   const handleSelectTrack = useCallback((index: number) => {
     setCurrentIndex(index);
     setProgress(0);
@@ -267,12 +244,7 @@ export default function TapeDemoClient() {
       <PlayerBar
         tracks={tape.tracks}
         currentIndex={currentIndex}
-        isPlaying={isPlaying}
         progress={progress}
-        onPlay={() => setIsPlaying(true)}
-        onPause={() => setIsPlaying(false)}
-        onNext={handleNext}
-        onPrev={handlePrev}
         onSeek={ratio => setProgress(ratio)}
         onTimeUpdate={(elapsed, duration) => {
           if (duration > 0) setProgress(elapsed / duration);

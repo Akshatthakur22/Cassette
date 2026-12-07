@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import CassetteObject, { type CassetteSide, type TapeColorKey } from "./CassetteObject";
 import CassetteInsertDeck from "./CassetteInsertDeck";
@@ -23,6 +23,9 @@ import { formatDuration } from "@/app/lib/fake-data";
 import { useReduceMotion } from "@/app/lib/use-reduce-motion";
 import { useWakeLock } from "@/app/lib/useWakeLock";
 import { MediaSessionInit } from "@/lib/playback/MediaSessionInit";
+import { playbackController } from "@/lib/playback/PlaybackController";
+import { usePlaybackState } from "@/lib/playback/usePlaybackState";
+import type { PlaybackTrack } from "@/lib/playback/types";
 import { getStableImageNumber } from "@/app/lib/accessibility";
 import { useMediaAssetStates } from "@/app/hooks/useMediaAssetStates";
 
@@ -77,8 +80,13 @@ export default function TapeViewClient({ tape, isPreview = false }: Props) {
   const reduceMotion = useReduceMotion();
 
   // Keep the tape index in sync with the background media-processing jobs.
+  // Only processed-MP3 tracks have a job to watch; YouTube/voice tracks don't.
+  const mediaAssetTracks = useMemo(
+    () => tape.tracks.filter((t) => t.provider === "media_asset"),
+    [tape.tracks]
+  );
   const mediaAssetStates = useMediaAssetStates({
-    tracks: tape.tracks,
+    tracks: mediaAssetTracks,
     enabled: true,
     pollInterval: 3000,
   });
@@ -89,7 +97,6 @@ export default function TapeViewClient({ tape, isPreview = false }: Props) {
   const [inserting, setInserting] = useState(false);
   const [side, setSide] = useState<CassetteSide>("A");
   const [currentIndex, setCurrentIndex] = useState(0);
-  const [isPlaying, setIsPlaying] = useState(false);
   const [progress, setProgress] = useState(0);
   const durationRef = useRef<number>(240);
 
@@ -148,12 +155,20 @@ export default function TapeViewClient({ tape, isPreview = false }: Props) {
 
   // Error handler
   useEffect(() => {
-    const handler = (e: ErrorEvent) => { console.error(e.error); setHasError(true); };
+    const handler = (e: ErrorEvent) => {
+      // Only a crash in our own code should replace the tape with an error
+      // screen. Cross-origin noise (the YouTube iframe API reports "Script
+      // error." with no details) and benign browser warnings are ignored.
+      if (!e.error || /ResizeObserver/i.test(e.message || "")) return;
+      if (e.filename && !e.filename.startsWith(window.location.origin)) return;
+      console.error(e.error);
+      setHasError(true);
+    };
     window.addEventListener("error", handler);
     return () => window.removeEventListener("error", handler);
   }, []);
 
-  const tracks = (tape.tracks as TrackRow[]) ?? [];
+  const tracks = useMemo(() => (tape.tracks as TrackRow[]) ?? [], [tape.tracks]);
   const accessibleTracks = tracks.map((track) => ({
     id: track.id,
     title: track.title,
@@ -200,49 +215,92 @@ export default function TapeViewClient({ tape, isPreview = false }: Props) {
     durationSec: t.durationSec ?? 0,
   }));
 
+  // ── Playback ───────────────────────────────────────────────────────────
+  // This component decides WHICH track plays (side A/B rules, end of tape);
+  // the shared playbackController plays it and reports when it ends or fails.
+  const playbackState = usePlaybackState();
+  const isPlaying = playbackState.isPlaying || playbackState.isBuffering;
+
+  const playbackQueue: PlaybackTrack[] = useMemo(
+    () =>
+      playerTracks.map((t) => ({
+        id: t.id,
+        provider: t.provider,
+        providerTrackId: t.providerTrackId,
+        title: t.title,
+        artist: t.artist,
+        artworkUrl: t.thumbnailUrl,
+        side: t.side,
+        durationSec: t.durationSec,
+        personalNote: t.personalNote,
+      })),
+    // playerTracks is derived from tape.tracks on every render
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [tape.tracks]
+  );
+  const queueRef = useRef(playbackQueue);
+  const currentIndexRef = useRef(currentIndex);
+  useEffect(() => {
+    queueRef.current = playbackQueue;
+  }, [playbackQueue]);
+  useEffect(() => {
+    currentIndexRef.current = currentIndex;
+  }, [currentIndex]);
+
+  /** Select a track and start it. Must run from a user action or track end. */
+  const playAt = useCallback((index: number) => {
+    const queue = queueRef.current;
+    const track = queue[index];
+    if (!track) return;
+    currentIndexRef.current = index;
+    setCurrentIndex(index);
+    setSide(track.side);
+    setProgress(0);
+    void playbackController.playTrack(track, queue);
+  }, []);
+
+  const handleNext = useCallback(() => {
+    const queue = queueRef.current;
+    const idx = currentIndexRef.current;
+    const next = idx + 1;
+    if (next >= queue.length) {
+      void playbackController.pause();
+      setTapeDone(true);
+      return;
+    }
+    // Crossing A → B: pause and show the "flip the tape" moment
+    if (queue[idx]?.side === "A" && queue[next].side === "B") {
+      void playbackController.pause();
+      setSideADone(true);
+      return;
+    }
+    playAt(next);
+  }, [playAt]);
+
+  const handlePrev = useCallback(() => {
+    playAt(Math.max(0, currentIndexRef.current - 1));
+  }, [playAt]);
+
+  // Buttons, keyboard and lock-screen controls all go through these.
+  useEffect(() => {
+    playbackController.setNavigator({ next: handleNext, previous: handlePrev });
+    const offTrackEnd = playbackController.onTrackEnd(() => handleNext());
+    return () => {
+      offTrackEnd();
+      playbackController.setNavigator(null);
+    };
+  }, [handleNext, handlePrev]);
+
   const [interruptedByBackground, setInterruptedByBackground] = useState(false);
 
   // Screen Wake Lock — keeps screen active during active viewing
   useWakeLock(isPlaying);
 
-  const handleNext = useCallback(() => {
-    setProgress(0);
-    setCurrentIndex(prev => {
-      const next = prev + 1;
-      if (next < tracks.length) {
-        const nextSide = tracks[next].side as CassetteSide;
-        // If crossing A → B, pause and show Side A Done screen
-        if (tracks[prev].side === "A" && nextSide === "B") {
-          setIsPlaying(false);
-          setSideADone(true);
-          return prev;
-        }
-        setSide(nextSide);
-        return next;
-      }
-      // Reached the very end
-      setIsPlaying(false);
-      setTapeDone(true);
-      return prev;
-    });
-  }, [tracks]);
-
-  const handlePrev = useCallback(() => {
-    setProgress(0);
-    setCurrentIndex(prev => {
-      const next = Math.max(0, prev - 1);
-      setSide(tracks[next].side as CassetteSide);
-      return next;
-    });
-  }, [tracks]);
-
   const handleSelectTrack = useCallback((index: number) => {
-    setCurrentIndex(index);
-    setProgress(0);
-    setSide(tracks[index].side as CassetteSide);
-    setIsPlaying(true);
+    playAt(index);
     // If they manually select a B-side track, clear the A-done gate
-    if (tracks[index].side === "B") setSideADone(false);
+    if (playerTracks[index]?.side === "B") setSideADone(false);
+    setTapeDone(false);
     // Prefetch upcoming tracks for smooth playback
     try {
       const { prefetchNextTracks } = require("@/app/lib/playlist-prefetch");
@@ -261,7 +319,7 @@ export default function TapeViewClient({ tape, isPreview = false }: Props) {
     } catch (e) {
       console.debug("Prefetch not available", e);
     }
-  }, [tracks]);
+  }, [tracks, playAt, playerTracks]);
 
   // ── INSERT TAPE — handled by CassetteInsertDeck, state lives here ─────
 
@@ -283,11 +341,7 @@ export default function TapeViewClient({ tape, isPreview = false }: Props) {
       // Switch to side B
       setSide("B");
       const firstBIdx = tracks.findIndex(t => t.side === "B");
-      if (firstBIdx !== -1) {
-        setCurrentIndex(firstBIdx);
-        setProgress(0);
-      }
-      setIsPlaying(true);
+      if (firstBIdx !== -1) playAt(firstBIdx);
     }, 2700);
   }
 
@@ -296,8 +350,12 @@ export default function TapeViewClient({ tape, isPreview = false }: Props) {
     setSide(newSide);
     const firstIdx = tracks.findIndex(t => t.side === newSide);
     if (firstIdx !== -1 && tracks[currentIndex]?.side !== newSide) {
-      setCurrentIndex(firstIdx);
-      setProgress(0);
+      if (isPlaying) {
+        playAt(firstIdx);
+      } else {
+        setCurrentIndex(firstIdx);
+        setProgress(0);
+      }
     }
     setSideADone(false);
     setTapeDone(false);
@@ -539,9 +597,7 @@ export default function TapeViewClient({ tape, isPreview = false }: Props) {
               <button
                 onClick={() => {
                   setTapeDone(false);
-                  setCurrentIndex(0);
-                  setSide("A");
-                  setProgress(0);
+                  playAt(0);
                 }}
                 className="text-xs"
                 style={{ color: "#8E8E93", fontFamily: "var(--font-inter, Inter, sans-serif)" }}
@@ -612,7 +668,7 @@ export default function TapeViewClient({ tape, isPreview = false }: Props) {
               </span>
               <button
                 onClick={() => {
-                  setIsPlaying(true);
+                  void playbackController.play();
                   setInterruptedByBackground(false);
                 }}
                 className="text-xs font-semibold px-3 py-1 rounded-full text-white transition-all active:scale-95"
@@ -900,14 +956,8 @@ export default function TapeViewClient({ tape, isPreview = false }: Props) {
         <PlayerBar
           tracks={playerTracks}
           currentIndex={currentIndex}
-          isPlaying={isPlaying}
           progress={progress}
-          onPlay={() => setIsPlaying(true)}
-          onPause={() => setIsPlaying(false)}
-          onNext={handleNext}
-          onPrev={handlePrev}
           onSeek={ratio => setProgress(ratio)}
-          onTrackSelect={handleSelectTrack}
           onTimeUpdate={(elapsed, duration) => {
             durationRef.current = duration;
             setProgress(elapsed / duration);
