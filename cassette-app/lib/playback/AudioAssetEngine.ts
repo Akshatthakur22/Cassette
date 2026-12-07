@@ -10,11 +10,11 @@
  * - MediaSession API integration
  */
 
-import { PlaybackEngine, PlaybackTrack, PlaybackState } from "./types";
+import { EngineUpdate, PlaybackEngine, PlaybackTrack } from "./types";
 
 export class AudioAssetEngine implements PlaybackEngine {
   private audio: HTMLAudioElement | null = null;
-  private stateChangeCb: ((partial: Partial<PlaybackState>) => void) | null = null;
+  private stateChangeCb: ((update: EngineUpdate) => void) | null = null;
   private isDestroyed = false;
   private currentTrack: PlaybackTrack | null = null;
   private mediaAssetId: string | null = null;
@@ -66,11 +66,7 @@ export class AudioAssetEngine implements PlaybackEngine {
   };
 
   private handleEnded = () => {
-    this.emitState({
-      isPlaying: false,
-      isBuffering: false,
-      currentTime: this.audio?.duration || this.audio?.currentTime || 0,
-    });
+    this.emitState({ isPlaying: false, isBuffering: false, ended: true });
   };
 
   private handleWaiting = () => {
@@ -109,88 +105,53 @@ export class AudioAssetEngine implements PlaybackEngine {
     }
 
     console.error("[AudioAssetEngine] Audio error:", { errorMessage, event: e });
-    this.emitState({ isPlaying: false, isBuffering: false });
+    // An error after src was cleared (destroy/next track) is not a real failure.
+    if (!this.audio || !this.audio.getAttribute("src")) return;
+    this.emitState({ isPlaying: false, isBuffering: false, failed: errorMessage });
   };
 
-  private emitState(partial: Partial<PlaybackState>) {
+  private emitState(update: EngineUpdate) {
     if (this.stateChangeCb && !this.isDestroyed) {
-      this.stateChangeCb(partial);
+      this.stateChangeCb(update);
     }
   }
 
-  onStateChange(cb: (partial: Partial<PlaybackState>) => void): void {
+  onStateChange(cb: (update: EngineUpdate) => void): void {
     this.stateChangeCb = cb;
   }
 
   /**
-   * Load a media asset track
-   * Waits for processing to finish, then loads the stream endpoint.
+   * Load a media asset track. The tape page only sends READY assets here
+   * (others are served as YouTube tracks), so anything else fails fast
+   * instead of leaving the listener waiting.
    */
-  async load(track: PlaybackTrack, retries: number = 0): Promise<void> {
+  async load(track: PlaybackTrack): Promise<void> {
     if (!this.audio) return;
 
-    try {
-      this.currentTrack = track;
-      this.mediaAssetId = track.providerTrackId; // For media_asset, this is the mediaAssetId
+    this.currentTrack = track;
+    this.mediaAssetId = track.providerTrackId; // For media_asset, this is the mediaAssetId
 
-      const statusResponse = await fetch(`/api/media-assets/${this.mediaAssetId}/status`, {
-        cache: "no-store",
-      });
-      if (!statusResponse.ok) {
-        throw new Error(`Status check failed: ${statusResponse.status}`);
-      }
-      const asset = await statusResponse.json();
-
-      if (asset.status !== "READY") {
-        if (asset.status === "FAILED" || asset.status === "EXPIRED") {
-          throw new Error(asset.error || `Media processing ${asset.status.toLowerCase()}`);
-        }
-        this.emitState({
-          isPlaying: false,
-          isBuffering: true,
-        });
-
-        // Downloads can take longer than the old 30 second window. Poll the
-        // job record (small response) instead of repeatedly probing the audio stream.
-        if (retries < 40) {
-          await new Promise(resolve => setTimeout(resolve, 3000));
-          return this.load(track, retries + 1);
-        } else {
-          throw new Error(`Media asset is still ${asset.status.toLowerCase()} after 2 minutes`);
-        }
-      }
-      
-      const streamUrl = `/api/media-assets/${this.mediaAssetId}/stream`;
-      this.audio.src = streamUrl;
-      this.audio.load();
-
-      // Emit state with track duration
-      const duration = track.durationSec ?? 0;
-      this.emitState({
-        currentTime: 0,
-        duration,
-        isPlaying: false,
-        isBuffering: false,
-      });
-
-      console.log("[AudioAssetEngine] Track loaded successfully", {
-        mediaAssetId: this.mediaAssetId,
-        duration,
-        streamUrl,
-      });
-    } catch (error) {
-      console.error("[AudioAssetEngine] Failed to load track:", {
-        mediaAssetId: this.mediaAssetId,
-        error: String(error),
-      });
-
-      this.emitState({
-        isPlaying: false,
-        isBuffering: false,
-      });
-
-      throw error;
+    const statusResponse = await fetch(`/api/media-assets/${this.mediaAssetId}/status`, {
+      cache: "no-store",
+    });
+    if (!statusResponse.ok) {
+      throw new Error(`Status check failed: ${statusResponse.status}`);
     }
+    const asset = await statusResponse.json();
+    if (this.isDestroyed || this.currentTrack !== track) return;
+
+    if (asset.status !== "READY") {
+      throw new Error(asset.error || `Song file is not ready (${String(asset.status).toLowerCase()})`);
+    }
+
+    this.audio.src = `/api/media-assets/${this.mediaAssetId}/stream`;
+    this.audio.load();
+    this.emitState({
+      currentTime: 0,
+      duration: track.durationSec ?? 0,
+      isPlaying: false,
+      isBuffering: true,
+    });
   }
 
   /**
@@ -209,7 +170,14 @@ export class AudioAssetEngine implements PlaybackEngine {
       }
     } catch (err) {
       console.error("[AudioAssetEngine] Play error:", err);
-      this.emitState({ isPlaying: false });
+      // NotAllowedError = autoplay blocked: the user can press play again.
+      // AbortError = interrupted by a newer load. Anything else is a real failure.
+      const name = (err as DOMException)?.name;
+      if (name === "NotAllowedError") {
+        this.emitState({ isPlaying: false, isBuffering: false, needsInteraction: true });
+      } else if (name !== "AbortError") {
+        this.emitState({ isPlaying: false, isBuffering: false, failed: String(err) });
+      }
     }
   }
 

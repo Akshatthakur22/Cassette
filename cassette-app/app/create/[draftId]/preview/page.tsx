@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { getTapeForEditor } from "@/app/actions/tape";
+import { withPlayableTracks } from "@/app/lib/playable-tracks";
 import { ImagePreloader } from "@/app/components/ImagePreloader";
 import TapeViewClient from "@/app/components/TapeViewClient";
 import { getStableImageNumber } from "@/app/lib/accessibility";
@@ -17,8 +18,10 @@ export default async function PreviewPage({
   params: Promise<{ draftId: string }>;
 }) {
   const { draftId } = await params;
-  const tape = await getTapeForEditor(draftId);
-  if (!tape) notFound();
+  const editorTape = await getTapeForEditor(draftId);
+  if (!editorTape) notFound();
+  // Preview plays exactly what the recipient will hear.
+  const tape = { ...editorTape, tracks: await withPlayableTracks(editorTape.tracks) };
 
   const backgroundImageNumber = getStableImageNumber(tape.id, 20);
   const preloadImages = [

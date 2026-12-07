@@ -1,4 +1,9 @@
-import { PlaybackEngine, PlaybackTrack, PlaybackState } from "./types";
+import { EngineUpdate, PlaybackEngine, PlaybackTrack } from "./types";
+
+// YouTube player error codes: 2 bad id, 5 HTML5 error, 100 removed/private,
+// 101/150 embedding disabled by the owner.
+const API_LOAD_TIMEOUT_MS = 10000;
+const PLAY_START_TIMEOUT_MS = 5000;
 
 declare global {
   interface Window {
@@ -12,23 +17,32 @@ declare global {
 export class YouTubeEngine implements PlaybackEngine {
   private player: Record<string, (...args: unknown[]) => unknown> | null = null;
   private containerId: string;
-  private stateChangeCb: ((partial: Partial<PlaybackState>) => void) | null = null;
+  private stateChangeCb: ((update: EngineUpdate) => void) | null = null;
   private pollInterval: ReturnType<typeof setInterval> | null = null;
   private isDestroyed = false;
   private currentTrack: PlaybackTrack | null = null;
   private isPlayerReady = false;
+  private initPromise: Promise<void> | null = null;
+  private startTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(containerId: string = "yt-player-cassette") {
     this.containerId = containerId;
   }
 
-  onStateChange(cb: (partial: Partial<PlaybackState>) => void): void {
+  onStateChange(cb: (update: EngineUpdate) => void): void {
     this.stateChangeCb = cb;
   }
 
-  private emitState(partial: Partial<PlaybackState>) {
+  private emitState(update: EngineUpdate) {
     if (this.stateChangeCb && !this.isDestroyed) {
-      this.stateChangeCb(partial);
+      this.stateChangeCb(update);
+    }
+  }
+
+  private clearStartTimer() {
+    if (this.startTimer) {
+      clearTimeout(this.startTimer);
+      this.startTimer = null;
     }
   }
 
@@ -36,7 +50,12 @@ export class YouTubeEngine implements PlaybackEngine {
     if (typeof window === "undefined") return Promise.reject("SSR");
     if (window.YT?.Player) return Promise.resolve();
 
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
+      const giveUp = setTimeout(() => {
+        clearInterval(timer);
+        reject(new Error("YouTube player script did not load (blocked or offline)"));
+      }, API_LOAD_TIMEOUT_MS);
+
       if (!document.getElementById("yt-iframe-script")) {
         const tag = document.createElement("script");
         tag.id = "yt-iframe-script";
@@ -49,11 +68,14 @@ export class YouTubeEngine implements PlaybackEngine {
       const prevOnReady = window.onYouTubeIframeAPIReady;
       window.onYouTubeIframeAPIReady = () => {
         prevOnReady?.();
+        clearTimeout(giveUp);
+        clearInterval(timer);
         resolve();
       };
 
       const timer = setInterval(() => {
         if (window.YT?.Player) {
+          clearTimeout(giveUp);
           clearInterval(timer);
           resolve();
         }
@@ -90,7 +112,7 @@ export class YouTubeEngine implements PlaybackEngine {
 
       const el = document.getElementById(this.containerId);
       if (!el) {
-        console.warn(`[YouTubeEngine] Container element #${this.containerId} not found`);
+        return reject(new Error(`YouTube container #${this.containerId} not found`));
       }
 
       if (!window.YT?.Player) {
@@ -129,7 +151,8 @@ export class YouTubeEngine implements PlaybackEngine {
             onStateChange: (event: { target: Record<string, (...args: unknown[]) => unknown>; data: number }) => {
               // YT.PlayerState: UNSTARTED (-1), ENDED (0), PLAYING (1), PAUSED (2), BUFFERING (3), CUED (5)
               if (event.data === 1) { // PLAYING
-                this.emitState({ isPlaying: true, isBuffering: false });
+                this.clearStartTimer();
+                this.emitState({ isPlaying: true, isBuffering: false, needsInteraction: false });
                 this.startPolling();
                 const dur = event.target.getDuration?.();
                 if (typeof dur === "number" && dur > 0) {
@@ -139,16 +162,18 @@ export class YouTubeEngine implements PlaybackEngine {
                 this.emitState({ isPlaying: false, isBuffering: false });
                 this.stopPolling();
               } else if (event.data === 0) { // ENDED
-                this.emitState({ isPlaying: false, isBuffering: false, currentTime: this.currentTrack?.durationSec || 0 });
                 this.stopPolling();
+                this.emitState({ isPlaying: false, isBuffering: false, ended: true });
               } else if (event.data === 3) { // BUFFERING
                 this.emitState({ isBuffering: true });
               }
             },
             onError: (event: { data: number }) => {
-              console.warn(`[YouTubeEngine] YouTube error (${event.data}) for videoId:`, videoId);
-              this.emitState({ isPlaying: false, isBuffering: false });
+              const failedId = this.currentTrack?.providerTrackId ?? videoId;
+              console.warn(`[YouTubeEngine] YouTube error (${event.data}) for videoId:`, failedId);
+              this.clearStartTimer();
               this.stopPolling();
+              this.emitState({ isPlaying: false, isBuffering: false, failed: `youtube-error-${event.data}` });
             },
           },
         });
@@ -168,39 +193,62 @@ export class YouTubeEngine implements PlaybackEngine {
       isBuffering: false,
     });
 
+    if (!track.providerTrackId) {
+      throw new Error("Track has no YouTube video id");
+    }
+
     await this.ensureApiLoaded();
     if (this.isDestroyed) return;
 
-    if (!this.player) {
-      await this.initPlayer(track.providerTrackId);
-    } else if (this.isPlayerReady && typeof this.player.cueVideoById === "function") {
-      try {
-        this.player.cueVideoById(track.providerTrackId);
-      } catch (err) {
-        console.warn("[YouTubeEngine] Error cuing video:", err);
-      }
+    // Create the player once; later loads reuse it. Concurrent loads wait for
+    // the same initialisation instead of racing a half-ready player.
+    if (!this.initPromise) {
+      this.initPromise = this.initPlayer(track.providerTrackId).catch((err) => {
+        this.initPromise = null;
+        this.player = null;
+        throw err;
+      });
+      await this.initPromise;
+      return;
     }
+    await this.initPromise;
+    if (this.isDestroyed || this.currentTrack !== track) return;
+    // play() calls loadVideoById for the current track, which replaces
+    // whatever was loaded before.
   }
 
   async play(): Promise<void> {
-    if (!this.player) return;
+    if (!this.player || !this.isPlayerReady) return;
+    const track = this.currentTrack;
     try {
-      if (this.currentTrack && this.isPlayerReady && typeof this.player.loadVideoById === "function") {
-        const state = this.player.getPlayerState?.();
-        if (state === 5 || state === -1) {
-          this.player.loadVideoById(this.currentTrack.providerTrackId);
-          return;
-        }
-      }
       this.player.unMute?.();
       this.player.setVolume?.(100);
-      this.player.playVideo?.();
+      const loadedId = (this.player.getVideoData?.() as { video_id?: string } | undefined)?.video_id;
+      const state = this.player.getPlayerState?.();
+      if (track && (loadedId !== track.providerTrackId || state === 0)) {
+        // Different video (or the last one finished): load and start it.
+        this.player.loadVideoById?.(track.providerTrackId);
+      } else {
+        this.player.playVideo?.();
+      }
     } catch (err) {
       console.error("[YouTubeEngine] playVideo failed:", err);
     }
+
+    // Mobile browsers often refuse to start an embedded player from a script.
+    // If it hasn't started shortly, ask the user to tap the video itself.
+    this.clearStartTimer();
+    this.startTimer = setTimeout(() => {
+      if (this.isDestroyed || !this.player) return;
+      const state = this.player.getPlayerState?.();
+      if (state !== 1 && state !== 3) {
+        this.emitState({ isBuffering: false, isPlaying: false, needsInteraction: true });
+      }
+    }, PLAY_START_TIMEOUT_MS);
   }
 
   async pause(): Promise<void> {
+    this.clearStartTimer();
     if (!this.player) return;
     try {
       this.player.pauseVideo?.();
@@ -221,6 +269,7 @@ export class YouTubeEngine implements PlaybackEngine {
 
   destroy(): void {
     this.isDestroyed = true;
+    this.clearStartTimer();
     this.stopPolling();
     if (this.player) {
       try {
@@ -232,5 +281,6 @@ export class YouTubeEngine implements PlaybackEngine {
     }
     this.stateChangeCb = null;
     this.isPlayerReady = false;
+    this.initPromise = null;
   }
 }
