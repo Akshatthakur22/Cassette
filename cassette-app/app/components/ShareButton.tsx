@@ -1,5 +1,6 @@
 "use client";
 
+import { SITE_URL } from "@/app/lib/site";
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { recordShare } from "@/app/actions/tape";
@@ -19,9 +20,7 @@ export default function ShareButton({ title, senderName, publicId, tapeId, recip
   const [copied, setCopied] = useState(false);
   const [sharedPlatform, setSharedPlatform] = useState<string | null>(null);
 
-  const domain =
-    process.env.NEXT_PUBLIC_DOMAIN ||
-    (typeof window !== "undefined" ? window.location.origin : "https://cassette-share.vercel.app");
+  const domain = SITE_URL;
   const tapeUrl = `${domain}/t/${publicId}`;
   const shareText = `A tape was made for me ❤️ — from ${senderName}`;
 

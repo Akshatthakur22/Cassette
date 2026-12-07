@@ -1,3 +1,4 @@
+import { SITE_URL } from "@/app/lib/site";
 /**
  * Dynamic XML sitemap for SEO
  * Lists all public tapes and main routes
@@ -7,7 +8,7 @@ import { MetadataRoute } from "next";
 import { prisma } from "@/app/lib/prisma";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const domain = process.env.NEXT_PUBLIC_DOMAIN || "https://cassette-share.vercel.app";
+  const domain = SITE_URL;
 
   try {
     // Fetch all public tapes

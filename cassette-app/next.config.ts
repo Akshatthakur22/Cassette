@@ -1,11 +1,15 @@
 import type { NextConfig } from "next";
 
+const siteHost = new URL(
+  process.env.NEXT_PUBLIC_DOMAIN || "https://cassette-share.vercel.app"
+).host;
+
 const nextConfig: NextConfig = {
   // Ensure Server Actions are properly configured
   experimental: {
     serverActions: {
       bodySizeLimit: '2mb',
-      allowedOrigins: ['cassette-share.vercel.app', 'localhost:3000'],
+      allowedOrigins: [siteHost, 'localhost:3000'],
     },
   },
   

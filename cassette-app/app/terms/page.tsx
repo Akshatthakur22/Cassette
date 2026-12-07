@@ -1,3 +1,4 @@
+import { SITE_URL } from "@/app/lib/site";
 import React from "react";
 import type { Metadata } from "next";
 
@@ -5,12 +6,12 @@ export const metadata: Metadata = {
   title: "Terms of Service & Community Guidelines — CASSETTE",
   description: "Read the Terms of Service, user content guidelines, moderation policies, and third-party API terms for creating and sharing digital mixtapes on Cassette.",
   alternates: {
-    canonical: "https://cassette-share.vercel.app/terms",
+    canonical: `${SITE_URL}/terms`,
   },
   openGraph: {
     title: "Terms of Service — CASSETTE",
     description: "Cassette Terms of Service, community rules, and moderation policy.",
-    url: "https://cassette-share.vercel.app/terms",
+    url: `${SITE_URL}/terms`,
     type: "website",
   },
   twitter: {

@@ -1,3 +1,4 @@
+import { SITE_URL } from "@/app/lib/site";
 import type { Metadata, Viewport } from "next";
 import Script from "next/script";
 import "./globals.css";
@@ -5,7 +6,7 @@ import ServiceWorkerRegistrar from "./components/ServiceWorkerRegistrar";
 import { PerformanceMonitor } from "./components/PerformanceMonitor";
 
 export const metadata: Metadata = {
-  metadataBase: new URL(process.env.NEXT_PUBLIC_DOMAIN || "https://cassette-share.vercel.app"),
+  metadataBase: new URL(SITE_URL),
   title: "CASSETTE — Put your feelings on tape.",
   description:
     "A no-signup digital mixtape platform. Pick songs from YouTube, record voice notes, write handwritten liner notes, and share retro 3D tapes.",
@@ -15,7 +16,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: "CASSETTE — Interactive Digital Mixtape Maker",
     description: "Put your feelings on tape. A no-signup 3D digital mixtape gift creator.",
-    url: "https://cassette-share.vercel.app",
+    url: SITE_URL,
     siteName: "CASSETTE",
     locale: "en_US",
     type: "website",
@@ -74,18 +75,18 @@ export default function RootLayout({
     "@type": "WebApplication",
     name: "CASSETTE",
     description: "A no-signup digital mixtape platform for creating retro 3D interactive tapes.",
-    url: "https://cassette-share.vercel.app",
+    url: SITE_URL,
     applicationCategory: "MusicApplication",
     offers: {
       "@type": "Offer",
       price: "0",
       priceCurrency: "USD",
     },
-    image: "https://cassette-share.vercel.app/api/og-image",
+    image: `${SITE_URL}/api/og-image`,
     author: {
       "@type": "Person",
       name: "Akshat Thakur",
-      url: "https://cassette-share.vercel.app/developer",
+      url: `${SITE_URL}/developer`,
     },
   };
 
@@ -93,15 +94,15 @@ export default function RootLayout({
     "@context": "https://schema.org",
     "@type": "Organization",
     name: "Cassette Digital Mixtape",
-    url: "https://cassette-share.vercel.app",
-    logo: "https://cassette-share.vercel.app/logo.png",
+    url: SITE_URL,
+    logo: `${SITE_URL}/logo.png`,
     founder: {
       "@type": "Person",
       name: "Akshat Thakur",
     },
     sameAs: [
       "https://github.com/akshatthakur22",
-      "https://cassette-share.vercel.app/developer",
+      `${SITE_URL}/developer`,
       "https://mailmycertificate.tech",
       "https://priyasarvutthan.org",
     ],
