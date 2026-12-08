@@ -67,7 +67,7 @@ function VUMeter({ isPlaying, accent }: { isPlaying: boolean; accent: string }) 
 }
 
 /* ─── LCD ticker — scrolls long text horizontally ───────────────────────── */
-function LCDTicker({ text }: { text: string }) {
+function LCDTicker({ text, size = 12, color = "#B8C8A0" }: { text: string; size?: number; color?: string }) {
   const [offset, setOffset] = useState(0);
   const [textWidth, setTextWidth] = useState(0);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -119,10 +119,10 @@ function LCDTicker({ text }: { text: string }) {
         style={{
           transform: `translateX(${offset}px)`,
           fontFamily: "'Courier New', Courier, monospace",
-          fontSize: "12px",
+          fontSize: `${size}px`,
           letterSpacing: "0.04em",
-          color: "#B8C8A0",
-          textShadow: "0 0 8px rgba(184,200,160,0.65), 0 0 2px rgba(184,200,160,0.4)",
+          color,
+          textShadow: "0 0 8px rgba(184,200,160,0.55), 0 0 2px rgba(184,200,160,0.35)",
         }}
       >
         {text}
@@ -146,17 +146,17 @@ function HardwareButton({
   onClick: () => void;
   "aria-label": string;
   active?: boolean;
-  size?: "sm" | "md" | "lg";
+  size?: "sm" | "md" | "lg" | "xl";
   color?: string;
   title?: string;
   disabled?: boolean;
 }) {
   const sizeClasses =
-    size === "lg"
-      ? "w-9 h-9 sm:w-11 sm:h-11 rounded-lg sm:rounded-xl"
-      : size === "sm"
-      ? "w-7 h-7 sm:w-8 sm:h-8 rounded-md sm:rounded-lg"
-      : "w-7 h-7 sm:w-8 sm:h-8 rounded-md sm:rounded-lg";
+    size === "xl"
+      ? "w-14 h-14 rounded-full"
+      : size === "lg"
+      ? "w-11 h-11 rounded-xl"
+      : "w-11 h-11 rounded-xl";
 
   return (
     <motion.button
@@ -200,9 +200,9 @@ function HardwareButton({
         />
       )}
       {/* Pulse ring on play */}
-      {active && !disabled && size === "lg" && (
+      {active && !disabled && (size === "lg" || size === "xl") && (
         <motion.span
-          className="absolute inset-0 pointer-events-none rounded-lg sm:rounded-xl"
+          className={`absolute inset-0 pointer-events-none ${size === "xl" ? "rounded-full" : "rounded-xl"}`}
           style={{ border: `1.5px solid ${color ?? "#D4882A"}` }}
           animate={{ scale: [1, 1.2, 1.2], opacity: [0.5, 0, 0] }}
           transition={{ duration: 1.6, repeat: Infinity, ease: "easeOut" }}
@@ -393,6 +393,7 @@ export default function PlayerBar({
   }
   function handleScrubberTouch(e: React.TouchEvent<HTMLDivElement>) {
     const rect = e.currentTarget.getBoundingClientRect();
+    setIsDragging(true);
     playSeekSound(true);
     scrubAt(e.touches[0].clientX, rect);
   }
@@ -401,8 +402,80 @@ export default function PlayerBar({
 
   const displayDuration = duration;
   const elapsed = Math.round(currentTime);
-  const lcdText = `${activeTrack.artist ? `${activeTrack.artist} – ` : ""}${activeTrack.title}    ${formatDuration(elapsed)} / ${formatDuration(displayDuration)}`;
   const sideLabel = activeTrack.side === "B" ? "B" : "A";
+
+  const handleStop = () => {
+    playClickSound(true);
+    playbackController.pause();
+    playbackController.seek(0);
+  };
+  const handlePrevious = () => {
+    playSkipSound(true);
+    playbackController.previous();
+  };
+  const handleNextTrack = () => {
+    playSkipSound(true);
+    playbackController.next();
+  };
+  const timeReadout = `${formatDuration(elapsed)} / ${displayDuration ? formatDuration(Math.round(displayDuration)) : "--:--"}`;
+  const seekStep = duration > 0 ? 5 / duration : 0.01;
+
+  const playButton = (size: "lg" | "xl") => (
+    <HardwareButton
+      size={size}
+      onClick={handlePlayPause}
+      aria-label={isActive ? "Pause" : "Play"}
+      active={isActive}
+      color={accentColor}
+      disabled={isButtonDisabled}
+    >
+      <AnimatePresence mode="wait">
+        <motion.div
+          key={isActive ? "pause" : "play"}
+          initial={{ opacity: 0, scale: 0.55 }}
+          animate={{ opacity: 1, scale: 1 }}
+          exit={{ opacity: 0, scale: 0.55 }}
+          transition={{ duration: 0.09 }}
+        >
+          {isActive ? <PauseIcon size={size === "xl" ? 22 : 18} /> : <PlayIcon size={size === "xl" ? 22 : 18} />}
+        </motion.div>
+      </AnimatePresence>
+    </HardwareButton>
+  );
+  const stopButton = (
+    <HardwareButton
+      size="md"
+      onClick={handleStop}
+      aria-label="Stop"
+      color="#C03030"
+      active={false}
+      title="Stop"
+    >
+      <StopIcon size={12} />
+    </HardwareButton>
+  );
+  const prevButton = (
+    <HardwareButton size="md" onClick={handlePrevious} aria-label="Previous track" title="Previous">
+      <RewindIcon size={14} />
+    </HardwareButton>
+  );
+  const nextButton = (
+    <HardwareButton size="md" onClick={handleNextTrack} aria-label="Next track" title="Next">
+      <FastForwardIcon size={14} />
+    </HardwareButton>
+  );
+  const videoButton = (
+    <HardwareButton
+      size="md"
+      onClick={() => setShowVideo((v) => !v)}
+      aria-label={showVideo ? "Hide video" : "Show video"}
+      title={showVideo ? "Hide video" : "Show video"}
+      active={showVideo}
+      color={accentColor}
+    >
+      <VideoIcon accent={showVideo ? "#F5EFE0" : "#A89880"} />
+    </HardwareButton>
+  );
 
   return (
     <motion.div
@@ -411,125 +484,100 @@ export default function PlayerBar({
       transition={{ duration: 0.55, delay: 0.25, ease: [0.22, 1, 0.36, 1] }}
       className="fixed bottom-0 left-0 right-0 z-50"
       style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
+      role="region"
+      aria-label="Tape player"
     >
       {/* ── OUTER CHASSIS ─────────────────────────────────────────── */}
       <div
         style={{
           background: "linear-gradient(180deg, #302820 0%, #1E1812 48%, #14100C 100%)",
           borderTop: "1px solid rgba(255,255,255,0.055)",
+          borderRadius: "18px 18px 0 0",
           boxShadow:
             "0 -1px 0 rgba(255,255,255,0.03), " +
-            "0 -14px 44px rgba(0,0,0,0.58), " +
-            "0 -4px 18px rgba(0,0,0,0.42)",
+            "0 -14px 44px rgba(0,0,0,0.42), " +
+            "0 -4px 18px rgba(0,0,0,0.32)",
         }}
       >
-        {/* ── PROGRESS SCRUBBER ────────────────────────────────────── */}
-        <div
-          className="group relative w-full cursor-pointer"
-          style={{ height: 4, background: "#0D0A07" }}
-          onMouseDown={handleScrubberMouseDown}
-          onTouchStart={handleScrubberTouch}
-          onTouchMove={(e) => scrubAt(e.touches[0].clientX, e.currentTarget.getBoundingClientRect())}
-          role="slider"
-          aria-label="Track progress"
-          aria-valuenow={Math.round(progress * 100)}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          tabIndex={0}
-          onKeyDown={(e) => {
-            if (e.key === "ArrowRight") handleExplicitSeek(Math.min(1, progress + 0.01));
-            if (e.key === "ArrowLeft") handleExplicitSeek(Math.max(0, progress - 0.01));
-          }}
-        >
-          {/* Fill */}
+        {/* ── PROGRESS SCRUBBER — slim track, generous touch target ─── */}
+        <div className="mx-auto max-w-3xl px-4 pt-2 sm:px-5">
           <div
-            className="absolute inset-y-0 left-0"
-            style={{
-              width: `${progress * 100}%`,
-              background: `linear-gradient(90deg, ${accentColor}70, ${accentColor})`,
-              boxShadow: `0 0 8px ${accentColor}80`,
-              transition: isDragging ? "none" : "width 0.5s linear",
+            className="group relative w-full cursor-pointer"
+            style={{ height: 20, touchAction: "none" }}
+            onMouseDown={handleScrubberMouseDown}
+            onTouchStart={handleScrubberTouch}
+            onTouchMove={(e) => scrubAt(e.touches[0].clientX, e.currentTarget.getBoundingClientRect())}
+            onTouchEnd={() => setIsDragging(false)}
+            onTouchCancel={() => setIsDragging(false)}
+            role="slider"
+            aria-label="Track progress"
+            aria-valuenow={Math.round(progress * 100)}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuetext={`${formatDuration(elapsed)} of ${formatDuration(Math.round(displayDuration || 0))}`}
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowRight") { e.preventDefault(); handleExplicitSeek(Math.min(1, progress + seekStep)); }
+              if (e.key === "ArrowLeft") { e.preventDefault(); handleExplicitSeek(Math.max(0, progress - seekStep)); }
             }}
-          />
-          {/* Thumb */}
-          <motion.div
-            className="absolute top-1/2 -translate-y-1/2 rounded-full"
-            style={{ left: `calc(${progress * 100}% - 7px)`, width: 14, height: 14 }}
-            animate={{ scale: isDragging ? 1 : 0, opacity: isDragging ? 1 : 0 }}
-            whileHover={{ scale: 1 }}
-            initial={false}
           >
+            {/* Track */}
             <div
-              className="w-full h-full rounded-full"
+              className="absolute inset-x-0 top-1/2 -translate-y-1/2 overflow-hidden rounded-full transition-[height] duration-150 group-hover:h-[6px]"
+              style={{ height: isDragging ? 6 : 4, background: "#0D0A07", boxShadow: "inset 0 1px 2px rgba(0,0,0,0.6)" }}
+            >
+              {/* Fill */}
+              <div
+                className="absolute inset-y-0 left-0 rounded-full"
+                style={{
+                  width: `${progress * 100}%`,
+                  background: `linear-gradient(90deg, ${accentColor}80, ${accentColor})`,
+                  boxShadow: `0 0 8px ${accentColor}80`,
+                  transition: isDragging ? "none" : "width 0.5s linear",
+                }}
+              />
+            </div>
+            {/* Thumb */}
+            <div
+              className={`pointer-events-none absolute top-1/2 rounded-full transition-transform duration-150 ${
+                isDragging ? "scale-100" : "scale-75 sm:scale-0 sm:group-hover:scale-100"
+              }`}
               style={{
-                background: accentColor,
-                boxShadow: `0 0 10px ${accentColor}`,
+                left: `calc(${progress * 100}% - 7px)`,
+                width: 14,
+                height: 14,
+                marginTop: -7,
+                background: "#F5EFE0",
+                boxShadow: `0 0 0 3px ${accentColor}, 0 2px 6px rgba(0,0,0,0.5)`,
+                transition: isDragging ? "none" : undefined,
               }}
             />
-          </motion.div>
-          {/* Hover expand */}
-          <div
-            className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-100"
-            style={{ transform: "scaleY(2.5)", transformOrigin: "center" }}
-          />
+          </div>
         </div>
 
-        {/* ── MAIN DECK ROW ─────────────────────────────────────────── */}
-        <div className="flex items-center gap-1.5 sm:gap-2.5 px-2.5 sm:px-4 py-2 sm:py-2.5 max-w-3xl mx-auto">
-          {/* LEFT — Play/Pause + Stop */}
-          <div className="flex items-center gap-1 sm:gap-1.5 flex-shrink-0">
-            <HardwareButton
-              size="lg"
-              onClick={handlePlayPause}
-              aria-label={isActive ? "Pause" : "Play"}
-              active={isActive}
-              color={accentColor}
-              disabled={isButtonDisabled}
-            >
-              <AnimatePresence mode="wait">
-                <motion.div
-                  key={isActive ? "pause" : "play"}
-                  initial={{ opacity: 0, scale: 0.55 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  exit={{ opacity: 0, scale: 0.55 }}
-                  transition={{ duration: 0.09 }}
-                >
-                  {isActive ? <PauseIcon size={18} /> : <PlayIcon size={18} />}
-                </motion.div>
-              </AnimatePresence>
-            </HardwareButton>
-
-            <HardwareButton
-              size="sm"
-              onClick={() => {
-                playClickSound(true);
-                playbackController.pause();
-                playbackController.seek(0);
-              }}
-              aria-label="Stop"
-              color="#C03030"
-              active={!isPlaying && progress === 0}
-              title="Stop"
-            >
-              <StopIcon size={12} />
-            </HardwareButton>
+        {/* ── DECK ──────────────────────────────────────────────────── */}
+        <div className="mx-auto flex max-w-3xl flex-col gap-2.5 px-3 pb-3 pt-1 sm:flex-row sm:items-center sm:gap-2.5 sm:px-4 sm:pb-3">
+          {/* Desktop-left: play + stop */}
+          <div className="hidden flex-shrink-0 items-center gap-1.5 sm:flex">
+            {playButton("lg")}
+            {stopButton}
           </div>
 
-          {/* CENTER — LCD panel */}
+          {/* LCD panel */}
           <div
-            className="flex-1 min-w-0 flex items-center"
+            className="flex min-w-0 flex-1 items-center"
             style={{
               background: "linear-gradient(155deg, #182010 0%, #0C1208 100%)",
               border: "1.5px solid #0A0D07",
-              borderRadius: 7,
-              padding: "7px 10px",
+              borderRadius: 10,
+              padding: "8px 12px",
+              minHeight: 48,
               boxShadow:
                 "0 0 0 1px rgba(255,255,255,0.025), " +
                 "inset 0 2px 10px rgba(0,0,0,0.65), " +
                 "inset 0 0 18px rgba(80,120,40,0.035)",
             }}
           >
-            {/* Ticker row: cursor + badge + scrolling text + VU meter */}
             <AnimatePresence mode="wait">
               <motion.div
                 key={activeTrack.id}
@@ -537,111 +585,78 @@ export default function PlayerBar({
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.12 }}
-                className="flex items-center gap-2 min-w-0 w-full"
+                className="flex w-full min-w-0 items-center gap-2.5"
               >
-                {/* Blinking block cursor */}
-                <motion.span
-                  animate={{ opacity: [1, 0, 1] }}
-                  transition={{ duration: 0.9, repeat: Infinity }}
-                  aria-hidden="true"
-                  style={{
-                    width: 5,
-                    height: 11,
-                    borderRadius: 1,
-                    background: "#B8C8A0",
-                    flexShrink: 0,
-                    boxShadow: "0 0 5px rgba(184,200,160,0.75)",
-                    display: "inline-block",
-                  }}
-                />
-
                 {/* SIDE / VOICE badge */}
                 {activeTrack.provider === "voice" ? (
                   <span
-                    className="flex items-center gap-0.5"
+                    className="flex flex-shrink-0 items-center"
                     style={{
-                      fontSize: "8px",
+                      fontSize: "9px",
                       fontFamily: "'Courier New', monospace",
+                      fontWeight: 700,
                       color: "#F59E0B",
-                      background: "rgba(245, 158, 11, 0.18)",
+                      background: "rgba(245, 158, 11, 0.16)",
                       border: "1px solid rgba(245, 158, 11, 0.4)",
-                      borderRadius: 3,
-                      padding: "0 4px",
+                      borderRadius: 4,
+                      padding: "2px 5px",
                       letterSpacing: "0.08em",
-                      flexShrink: 0,
-                      lineHeight: "14px",
                     }}
                   >
-                    🎙️ VOICE
+                    VOICE
                   </span>
                 ) : (
                   <span
+                    className="flex flex-shrink-0 items-center justify-center"
                     style={{
-                      fontSize: "8px",
+                      fontSize: "10px",
                       fontFamily: "'Courier New', monospace",
+                      fontWeight: 700,
                       color: accentColor,
                       background: `${accentColor}22`,
-                      border: `1px solid ${accentColor}44`,
-                      borderRadius: 3,
-                      padding: "0 4px",
-                      letterSpacing: "0.1em",
-                      flexShrink: 0,
-                      lineHeight: "14px",
+                      border: `1px solid ${accentColor}55`,
+                      borderRadius: 4,
+                      width: 20,
+                      height: 20,
                     }}
+                    aria-label={`Side ${sideLabel}`}
                   >
                     {sideLabel}
                   </span>
                 )}
 
-                <LCDTicker text={lcdText} />
+                <div className="flex min-w-0 flex-1 flex-col">
+                  <LCDTicker text={activeTrack.title} size={13} />
+                  <div
+                    className="mt-0.5 flex min-w-0 items-center justify-between gap-2"
+                    style={{ fontFamily: "'Courier New', Courier, monospace", fontSize: 11, color: "#7E8C68" }}
+                  >
+                    <span className="truncate">{activeTrack.provider === "voice" ? "Voice note" : activeTrack.artist || "Unknown artist"}</span>
+                    <span className="flex-shrink-0 tabular-nums" aria-hidden="true">{timeReadout}</span>
+                  </div>
+                </div>
 
                 <VUMeter isPlaying={isPlaying} accent={accentColor} />
               </motion.div>
             </AnimatePresence>
           </div>
 
-          {/* RIGHT — ◄◄ ►► + video toggle */}
-          <div className="flex items-center gap-1 sm:gap-1.5 flex-shrink-0">
-            <HardwareButton
-              size="md"
-              onClick={() => {
-                playSkipSound(true);
-                playbackController.previous();
-              }}
-              aria-label="Previous track"
-              title="Previous"
-            >
-              <RewindIcon size={13} />
-            </HardwareButton>
+          {/* Desktop-right: ◄◄ ►► + video */}
+          <div className="hidden flex-shrink-0 items-center gap-1.5 sm:flex">
+            {prevButton}
+            {nextButton}
+            {videoButton}
+          </div>
 
-            <HardwareButton
-              size="md"
-              onClick={() => {
-                playSkipSound(true);
-                playbackController.next();
-              }}
-              aria-label="Next track"
-              title="Next"
-            >
-              <FastForwardIcon size={13} />
-            </HardwareButton>
-
-            {/* Video toggle */}
-            <motion.button
-              onClick={() => setShowVideo((v) => !v)}
-              aria-label={showVideo ? "Hide video" : "Show video"}
-              title={showVideo ? "Hide video" : "Show video"}
-              whileTap={{ scale: 0.88, y: 1 }}
-              className="w-7 h-7 sm:w-8 sm:h-8 rounded-md sm:rounded-lg flex-shrink-0 flex items-center justify-center border-0 cursor-pointer"
-              style={{
-                background: showVideo
-                  ? `linear-gradient(175deg, ${accentColor}90 0%, ${accentColor}55 100%)`
-                  : "linear-gradient(175deg, #3A3028 0%, #241C14 100%)",
-                boxShadow: "0 1px 0 rgba(255,255,255,0.07) inset, 0 3px 8px rgba(0,0,0,0.5)",
-              }}
-            >
-              <VideoIcon accent={showVideo ? "#E8DCC8" : "#6A604A"} />
-            </motion.button>
+          {/* Mobile transport row — play centred, within thumb reach */}
+          <div className="flex items-center justify-between px-1 sm:hidden">
+            {videoButton}
+            <div className="flex items-center gap-3">
+              {prevButton}
+              {playButton("xl")}
+              {nextButton}
+            </div>
+            {stopButton}
           </div>
 
           {/* WERK branding — right edge */}

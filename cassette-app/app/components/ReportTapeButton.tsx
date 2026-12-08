@@ -60,17 +60,14 @@ export default function ReportTapeButton({ tapeId, publicId }: ReportTapeButtonP
     <div className="relative">
       <button
         onClick={() => setShowMenu((v) => !v)}
-        className="text-xs px-3 py-2 rounded-full transition-all hover:opacity-70"
-        style={{
-          background: "#F3EFE7",
-          border: "1px solid #E8E5DF",
-          color: "#8E8E93",
-          fontFamily: "monospace",
-        }}
+        className="flex cursor-pointer items-center gap-1.5 rounded-full px-3 text-[13px] font-medium text-muted transition-colors hover:bg-cream hover:text-ink-soft"
         aria-label="Report this tape"
         aria-expanded={showMenu}
       >
-        🚩 Report
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M5 21V4m0 0h11l-2 4 2 4H5" />
+        </svg>
+        Report
       </button>
 
       <AnimatePresence>
@@ -80,7 +77,7 @@ export default function ReportTapeButton({ tapeId, publicId }: ReportTapeButtonP
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -4, scale: 0.96 }}
             transition={{ duration: 0.12 }}
-            className="absolute top-full right-0 mt-2 bg-white rounded-lg z-50 overflow-hidden shadow-lg border border-gray-200"
+            className="absolute bottom-full right-0 mb-2 bg-white rounded-[12px] z-50 overflow-hidden shadow-lg border border-gray-200"
             style={{ minWidth: "240px" }}
           >
             <div className="px-3 py-2 border-b border-gray-100">
@@ -120,7 +117,7 @@ export default function ReportTapeButton({ tapeId, publicId }: ReportTapeButtonP
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -4, scale: 0.96 }}
             transition={{ duration: 0.12 }}
-            className="absolute top-full right-0 mt-2 bg-white rounded-lg z-50 overflow-hidden shadow-lg border border-gray-200"
+            className="absolute bottom-full right-0 mb-2 bg-white rounded-[12px] z-50 overflow-hidden shadow-lg border border-gray-200"
             style={{ minWidth: "280px" }}
           >
             {!submitted ? (
