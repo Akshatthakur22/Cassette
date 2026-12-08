@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 
 const siteHost = new URL(
-  process.env.NEXT_PUBLIC_DOMAIN || "https://cassette-share.vercel.app"
+  process.env.NEXT_PUBLIC_DOMAIN || "https://cassette-kohl.vercel.app"
 ).host;
 
 const nextConfig: NextConfig = {

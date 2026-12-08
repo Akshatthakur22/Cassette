@@ -4,7 +4,7 @@
  * robots, JSON-LD, share links, QR codes). No trailing slash.
  */
 export const SITE_URL = (
-  process.env.NEXT_PUBLIC_DOMAIN || "https://cassette-share.vercel.app"
+  process.env.NEXT_PUBLIC_DOMAIN || "https://cassette-kohl.vercel.app"
 ).replace(/\/+$/, "");
 
 /** Host only, e.g. "cassette.example", for display text. */

@@ -1,4 +1,5 @@
 import { after } from "next/server";
+import { SITE_URL } from "@/app/lib/site";
 
 /**
  * Trigger immediate processing of a newly created MediaAsset
@@ -9,7 +10,7 @@ export async function triggerMediaAssetProcessing(mediaAssetId: string) {
   try {
     const configuredBaseUrl = process.env.WORKER_TRIGGER_URL || process.env.NEXT_PUBLIC_DOMAIN;
     const baseUrl = (configuredBaseUrl || (process.env.NODE_ENV === "production"
-      ? ""
+      ? SITE_URL
       : "http://localhost:3000")).replace(/\/+$/, "");
     if (!baseUrl) {
       console.error("[WORKER TRIGGER] Set WORKER_TRIGGER_URL or NEXT_PUBLIC_DOMAIN in production.");

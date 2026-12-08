@@ -7,6 +7,7 @@ import { BackgroundImage } from "@/app/components/BackgroundImage";
 import { recordShare } from "@/app/actions/tape";
 import { playCaseOpenSound, playCaseCloseSound, playClickSound } from "@/app/lib/sounds";
 import { useReduceMotion } from "@/app/lib/use-reduce-motion";
+import { SITE_URL } from "@/app/lib/site";
 
 type TapeStyle = "classic" | "y2k" | "love" | "road_trip" | "school" | "summer";
 
@@ -42,9 +43,7 @@ export default function SendTapeClient({
     setBackgroundNumber(Math.floor(Math.random() * 13) + 1);
   }, []);
 
-  const domain =
-    process.env.NEXT_PUBLIC_DOMAIN ||
-    (typeof window !== "undefined" ? window.location.origin : "");
+  const domain = SITE_URL;
   const tapeUrl = `${domain}/t/${publicId}`;
   const manageUrl = draftToken ? `${domain}/manage/${draftToken}` : "";
 
