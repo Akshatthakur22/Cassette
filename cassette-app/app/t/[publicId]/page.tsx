@@ -86,8 +86,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 export default async function TapePage({ params }: Props) {
+  let tapePath = "/";
   try {
     const { publicId } = await params;
+    tapePath = `/t/${publicId}`;
     console.log(`[TapePage] Starting render for publicId: ${publicId}`);
     
     const tape = await getTapeByPublicId(publicId);
@@ -95,32 +97,12 @@ export default async function TapePage({ params }: Props) {
     if (!tape) {
       console.log(`[TapePage] No tape found for publicId: ${publicId}`);
       return (
-        <div
-          className="min-h-screen flex flex-col items-center justify-center gap-4"
-          style={{ background: "#060408", color: "#6B5E4E" }}
-        >
-          <p
-            className="text-3xl font-bold italic"
-            style={{ fontFamily: "'Playfair Display', Georgia, serif", color: "#F5F0E8" }}
-          >
-            This tape no longer exists.
-          </p>
-          <p className="text-sm" style={{ fontFamily: "monospace" }}>
-            It may have been deleted by the creator or the link is incorrect.
-          </p>
-          <a
-            href="/"
-            className="mt-4 px-6 py-2.5 rounded-full text-sm transition-all hover:opacity-80"
-            style={{
-              background: "rgba(212,136,42,0.15)",
-              border: "1px solid rgba(212,136,42,0.3)",
-              color: "#D4882A",
-              fontFamily: "monospace",
-            }}
-          >
-            Make your own tape →
-          </a>
-        </div>
+        <TapeFallback
+          kicker="Tape not found"
+          title="This tape no longer exists."
+          body="It may have been deleted by its creator, or the link isn't quite right."
+          actions={[{ href: "/create", label: "Make your own tape", primary: true }]}
+        />
       );
     }
 
@@ -177,51 +159,57 @@ export default async function TapePage({ params }: Props) {
   } catch (error) {
     console.error(`[TapePage] Fatal error:`, error);
     return (
-      <div
-        className="min-h-screen flex flex-col items-center justify-center gap-4 p-6"
-        style={{ background: "#060408", color: "#6B5E4E" }}
-      >
-        <p
-          className="text-3xl font-bold italic"
-          style={{ fontFamily: "'Playfair Display', Georgia, serif", color: "#F5F0E8" }}
-        >
-          Something went wrong
-        </p>
-        <p className="text-sm text-center max-w-md" style={{ fontFamily: "monospace" }}>
-          We couldn't load this tape. Please try refreshing the page.
-        </p>
-        {process.env.NODE_ENV === 'development' && (
-          <p className="text-xs opacity-50 mt-2 font-mono">
-            {error instanceof Error ? error.message : 'Unknown error'}
-          </p>
-        )}
-        <div className="flex gap-3">
-          <a
-            href="/"
-            className="mt-4 px-6 py-2.5 rounded-full text-sm transition-all hover:opacity-80"
-            style={{
-              background: "rgba(212,136,42,0.15)",
-              border: "1px solid rgba(212,136,42,0.3)",
-              color: "#D4882A",
-              fontFamily: "monospace",
-            }}
-          >
-            Refresh
-          </a>
-          <a
-            href="/"
-            className="mt-4 px-6 py-2.5 rounded-full text-sm transition-all hover:opacity-80"
-            style={{
-              background: "rgba(212,136,42,0.15)",
-              border: "1px solid rgba(212,136,42,0.3)",
-              color: "#D4882A",
-              fontFamily: "monospace",
-            }}
-          >
-            Go home →
-          </a>
-        </div>
-      </div>
+      <TapeFallback
+        kicker="Tape jam"
+        title="Something went wrong."
+        body="We couldn't load this tape. Give it another try in a moment."
+        detail={process.env.NODE_ENV === "development" ? (error instanceof Error ? error.message : "Unknown error") : undefined}
+        actions={[
+          { href: tapePath, label: "Try again", primary: true },
+          { href: "/", label: "Go home" },
+        ]}
+      />
     );
   }
+}
+
+/* ─── Server-rendered fallback (matches the paper theme of the tape view) ── */
+function TapeFallback({
+  kicker,
+  title,
+  body,
+  detail,
+  actions,
+}: {
+  kicker: string;
+  title: string;
+  body: string;
+  detail?: string;
+  actions: { href: string; label: string; primary?: boolean }[];
+}) {
+  return (
+    <main
+      className="flex min-h-screen flex-col items-center justify-center px-6 text-center text-ink"
+      style={{ background: "var(--color-paper)" }}
+    >
+      <div className="relative z-10 flex max-w-sm flex-col items-center">
+        <p className="m-0 mb-3 font-mono text-[11px] font-bold uppercase tracking-[0.28em] text-muted">{kicker}</p>
+        <h1
+          className="m-0 text-[30px] italic text-ink"
+          style={{ fontFamily: "'Playfair Display', Georgia, serif", fontWeight: 700, lineHeight: 1.15 }}
+        >
+          {title}
+        </h1>
+        <p className="m-0 mt-3 text-[15px] leading-relaxed text-ink-muted">{body}</p>
+        {detail && <p className="m-0 mt-2 font-mono text-xs text-muted opacity-70">{detail}</p>}
+        <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
+          {actions.map((a) => (
+            <a key={a.label} href={a.href} className={a.primary ? "btn-primary" : "btn-ghost"} style={{ textDecoration: "none" }}>
+              {a.label}
+            </a>
+          ))}
+        </div>
+      </div>
+    </main>
+  );
 }

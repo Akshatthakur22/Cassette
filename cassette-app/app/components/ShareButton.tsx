@@ -64,22 +64,21 @@ export default function ShareButton({ title, senderName, publicId, tapeId, recip
     <div className="relative">
       <button
         onClick={() => setShowMenu(v => !v)}
-        className="flex items-center gap-2 px-5 py-2.5 rounded-full text-sm font-medium transition-all hover:opacity-80 active:scale-95"
+        className="flex cursor-pointer items-center gap-2 rounded-full px-5 text-sm font-semibold transition-all hover:opacity-90 active:scale-95"
         style={{
-          background: "#F3EFE7",
-          border: "1.5px solid #D9D7D1",
-          color: "#5F6065",
-          fontFamily: "var(--font-inter, Inter, sans-serif)",
+          background: "var(--color-ink)",
+          color: "var(--color-warm-white)",
+          boxShadow: "0 4px 14px rgba(28,20,10,0.18)",
           letterSpacing: "0.02em",
         }}
         aria-label="Share this tape"
         aria-expanded={showMenu}
       >
         <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
-          <circle cx="11" cy="3" r="1.5" stroke="currentColor" strokeWidth="1.2"/>
-          <circle cx="3" cy="7" r="1.5" stroke="currentColor" strokeWidth="1.2"/>
-          <circle cx="11" cy="11" r="1.5" stroke="currentColor" strokeWidth="1.2"/>
-          <path d="M4.5 7.8L9.5 10.2M9.5 3.8L4.5 6.2" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round"/>
+          <circle cx="11" cy="3" r="1.6" stroke="currentColor" strokeWidth="1.4"/>
+          <circle cx="3" cy="7" r="1.6" stroke="currentColor" strokeWidth="1.4"/>
+          <circle cx="11" cy="11" r="1.6" stroke="currentColor" strokeWidth="1.4"/>
+          <path d="M4.5 7.8L9.5 10.2M9.5 3.8L4.5 6.2" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round"/>
         </svg>
         Share
       </button>

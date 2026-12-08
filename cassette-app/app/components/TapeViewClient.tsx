@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
 import CassetteObject, { type CassetteSide, type TapeColorKey } from "./CassetteObject";
 import CassetteInsertDeck from "./CassetteInsertDeck";
@@ -13,13 +14,16 @@ import { PosterImage } from "./PosterImage";
 import { BackgroundImage } from "./BackgroundImage";
 import { PlaylistMetadataSection } from "./PlaylistMetadataSection";
 import { PlaylistMetadataBadge } from "./PlaylistMetadataBadge";
-import { AccessibleTapeView } from "./AccessibleTapeView";
+import TapeSideTabs from "./TapeSideTabs";
+import LinerNotes from "./LinerNotes";
+import SealedTracklist from "./SealedTracklist";
+import TapeMomentSheet, { MiniCassetteArt } from "./TapeMomentSheet";
+import { summarizeSides, formatRuntime, formatTrackCount, DISPLAY_FONT, HANDWRITING_FONT } from "@/app/lib/tape-format";
 import { recordView } from "@/app/actions/tape";
 import { trackClientEvent, EVENTS as CLIENT_EVENTS } from "@/app/lib/client-posthog";
-import { playClickSound, playFlipSound } from "@/app/lib/sounds";
+import { playFlipSound } from "@/app/lib/sounds";
 import { trackPlaylistView } from "@/app/lib/playlist-metadata";
 import type { TapeWithTracks, TrackRow } from "@/app/lib/types";
-import { formatDuration } from "@/app/lib/fake-data";
 import { useReduceMotion } from "@/app/lib/use-reduce-motion";
 import { useWakeLock } from "@/app/lib/useWakeLock";
 import { MediaSessionInit } from "@/lib/playback/MediaSessionInit";
@@ -44,35 +48,40 @@ const ACCENT_BY_STYLE: Record<string, string> = {
 };
 
 /* ─── Error / Empty fallbacks ────────────────────────────────────────────── */
+function FallbackScreen({ kicker, title, body, children }: { kicker: string; title: string; body: string; children?: React.ReactNode }) {
+  return (
+    <div className="flex min-h-screen flex-col items-center justify-center px-6 text-center text-ink" style={{ background: "var(--color-paper)" }}>
+      <div className="relative z-10 flex max-w-sm flex-col items-center">
+        <p className="m-0 mb-3 font-mono text-[11px] font-bold uppercase tracking-[0.28em] text-muted">{kicker}</p>
+        <h1 className="m-0 text-[30px] italic text-ink" style={{ fontFamily: DISPLAY_FONT, fontWeight: 700, lineHeight: 1.15 }}>
+          {title}
+        </h1>
+        <p className="m-0 mt-3 text-[15px] leading-relaxed text-ink-muted">{body}</p>
+        {children && <div className="mt-7 flex flex-wrap items-center justify-center gap-3">{children}</div>}
+      </div>
+    </div>
+  );
+}
+
 function ErrorScreen({ onRetry }: { onRetry: () => void }) {
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center gap-4 px-6"
-      style={{ background: "#FBFAF7" }}>
-      <p className="text-2xl font-bold italic"
-        style={{ fontFamily: "'Playfair Display', Georgia, serif", color: "#1D1D1F" }}>
-        The tape got stuck.
-      </p>
-      <p className="text-sm text-center" style={{ color: "#8E8E93" }}>
-        Something went wrong loading this tape.
-      </p>
-      <button onClick={onRetry} className="btn-ghost text-sm">
-        Try again →
+    <FallbackScreen kicker="Tape jam" title="The tape got stuck." body="Something went wrong while loading this tape. A quick rewind usually fixes it.">
+      <button type="button" onClick={onRetry} className="btn-primary">
+        Try again
       </button>
-    </div>
+    </FallbackScreen>
   );
 }
 
 function EmptyScreen({ isPreview }: { isPreview: boolean }) {
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center gap-4 px-6"
-      style={{ background: "#FBFAF7" }}>
-      <p className="text-sm" style={{ color: "#8E8E93" }}>
-        This tape has no tracks yet.
-      </p>
+    <FallbackScreen kicker="Blank tape" title="Nothing recorded yet." body="This tape doesn't have any tracks on it yet.">
       {isPreview && (
-        <a href="." className="btn-ghost text-sm">← Add tracks</a>
+        <a href="." className="btn-ghost" style={{ textDecoration: "none" }}>
+          ← Add tracks
+        </a>
       )}
-    </div>
+    </FallbackScreen>
   );
 }
 
@@ -178,6 +187,13 @@ export default function TapeViewClient({ tape, isPreview = false }: Props) {
   }));
   const currentTrack = tracks[currentIndex];
   const accentColor = ACCENT_BY_STYLE[tape.style ?? "cream"] ?? "#D4882A";
+  const sideSummaries = useMemo(() => summarizeSides(tracks), [tracks]);
+  const noteCount = useMemo(() => tracks.filter((t) => t.personalNote?.trim()).length, [tracks]);
+  const recipientName = tape.recipientName || "You";
+  const tapeTitle = tape.title ?? "Untitled Tape";
+  const makeOneBackHref = `/create?for=${encodeURIComponent(tape.senderName)}&from=${tape.publicId}`;
+  const trackMakeOneBack = (source: string) =>
+    trackClientEvent(CLIENT_EVENTS.MAKE_ONE_BACK_CLICKED, { tapeId: tape.publicId, senderName: tape.senderName, source });
 
   // Show Make One Back after listening a bit
   useEffect(() => {
@@ -385,10 +401,15 @@ export default function TapeViewClient({ tape, isPreview = false }: Props) {
       ? "playing"
       : "paused";
 
+  const totalRuntime = formatRuntime(sideSummaries.A.totalSec + sideSummaries.B.totalSec);
+  const playingSide = isPlaying && currentTrack ? (currentTrack.side as CassetteSide) : null;
+  const hasPlaylist = Boolean(tape.playlistSourceId || tape.playlistName);
+  const ease = [0.22, 1, 0.36, 1] as const;
+
   return (
     <div
-      className="relative min-h-screen overflow-y-auto overflow-x-hidden"
-      style={{ background: "#FBFAF7", scrollBehavior: "smooth" }}
+      className="relative min-h-screen w-full overflow-x-clip text-ink"
+      style={{ background: "var(--color-paper)" }}
     >
       <MediaSessionInit />
       {/* Background decorative image */}
@@ -399,17 +420,18 @@ export default function TapeViewClient({ tape, isPreview = false }: Props) {
         position="top-right"
       />
 
-      {/* Semi-transparent overlay for text readability */}
+      {/* Paper wash so the illustration stays a texture, not a distraction */}
       <div
-        className="absolute inset-0 z-5 pointer-events-none"
+        className="pointer-events-none absolute inset-0 z-[5]"
         style={{
-          background: "linear-gradient(135deg, rgba(251,250,247,0.85) 0%, rgba(251,250,247,0.7) 50%, rgba(251,250,247,0.85) 100%)",
+          background:
+            "radial-gradient(120% 80% at 50% 0%, rgba(250,246,239,0.72) 0%, rgba(250,246,239,0.9) 55%, rgba(250,246,239,0.96) 100%)",
         }}
       />
 
       {/* Content wrapper */}
       <div className="relative z-10">
-        <div className="absolute top-20 left-4 z-0 opacity-50 hidden lg:block">
+        <div className="absolute left-4 top-24 z-0 hidden opacity-50 2xl:block">
           <PosterImage imageNumber={14} width={80} height={110} rotation={-12} />
         </div>
 
@@ -417,237 +439,97 @@ export default function TapeViewClient({ tape, isPreview = false }: Props) {
       <AnimatePresence>
         {!opened && (
           <CaseOpeningGate
-            title={tape.title ?? "Untitled Tape"}
+            title={tapeTitle}
             senderName={tape.senderName}
-            recipientName={tape.recipientName ?? "You"}
+            recipientName={recipientName}
             style={(tape.style ?? "cream") as any}
             onOpen={handleGateOpen}
           />
         )}
       </AnimatePresence>
 
-      {/* ── SIDE A DONE OVERLAY ─────────────────────────────────────────── */}
-      <AnimatePresence>
-        {sideADone && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.4 }}
-            className="fixed inset-0 z-40 flex flex-col items-center justify-center px-6"
-            style={{ background: "rgba(251,250,247,0.96)", backdropFilter: "blur(8px)" }}
-          >
-            <motion.div
-              initial={{ scale: 0.9, y: 20 }}
-              animate={{ scale: 1, y: 0 }}
-              transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
-              className="text-center max-w-xs"
-            >
-              {/* Mini cassette visual */}
-              <div className="text-5xl mb-6" role="img" aria-label="cassette">📼</div>
-
-              <p className="text-xs tracking-[0.3em] uppercase mb-3"
-                style={{ color: "#8E8E93", fontFamily: "monospace" }}>
-                SIDE A IS DONE
-              </p>
-              <h2
-                style={{
-                  fontFamily: "'Playfair Display', Georgia, serif",
-                  fontStyle: "italic",
-                  fontSize: "28px",
-                  fontWeight: 700,
-                  color: "#1D1D1F",
-                  marginBottom: "10px",
-                  lineHeight: 1.2,
-                }}
-              >
-                Flip the tape.
-              </h2>
-              <p className="text-sm mb-8" style={{ color: "#8E8E93", lineHeight: 1.6 }}>
-                Side B is waiting.
-              </p>
-
-              {/* Physical flip button */}
-              <motion.button
-                onClick={handleFlipRitual}
-                whileTap={{ scale: 0.94 }}
-                className="btn-primary w-full mb-3"
-              >
-                Flip to Side B →
-              </motion.button>
-              <button
-                onClick={() => setSideADone(false)}
-                className="text-xs"
-                style={{ color: "#8E8E93", fontFamily: "var(--font-inter, Inter, sans-serif)" }}
-              >
-                Stay on Side A
-              </button>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* ── FLIP RITUAL OVERLAY ─────────────────────────────────────────── */}
-      <AnimatePresence>
-        {showFlipRitual && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.3 }}
-            className="fixed inset-0 z-50 flex items-center justify-center"
-            style={{ background: "rgba(251,250,247,0.98)" }}
-          >
-            <div className="text-center max-w-sm w-full px-6 flex flex-col items-center">
-              <motion.div
-                animate={
-                  reduceMotion ? {} :
-                  flipPhase === "ejecting" ? { y: [0, -36], scale: [1, 1.04] } :
-                  flipPhase === "flipped" ? { rotateY: 180, scale: 1.04 } :
-                  flipPhase === "inserting" ? { y: [-36, 0], rotateY: 180, scale: [1.04, 1] } :
-                  { rotateY: 180 }
-                }
-                transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
-                style={{ perspective: 900, transformStyle: "preserve-3d" }}
-                className="w-full"
-              >
-                <CassetteObject
-                  side={flipPhase === "ejecting" ? "A" : "B"}
-                  isPlaying={false}
-                  title={tape.title ?? "Untitled Tape"}
-                  recipientName={tape.recipientName ?? "You"}
-                  senderName={tape.senderName}
-                  style={(tape.style ?? "cream") as TapeColorKey}
-                  showFlipButton={false}
-                  progress={0}
-                  cassetteState="flipping"
-                />
-              </motion.div>
-
-              <motion.p
-                key={flipPhase}
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0 }}
-                className="mt-6 text-xs sm:text-sm font-semibold"
-                style={{ color: "#D4882A", fontFamily: "monospace", letterSpacing: "0.15em" }}
-              >
-                {flipPhase === "ejecting" && "⏏ Ejecting Side A..."}
-                {flipPhase === "flipped" && "↻ Flipping to Side B..."}
-                {flipPhase === "inserting" && "▶ Seating Side B into deck..."}
-                {flipPhase === "done" && "✓ Ready for Side B"}
-              </motion.p>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* ── END OF TAPE OVERLAY ─────────────────────────────────────────── */}
-      <AnimatePresence>
-        {tapeDone && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.5 }}
-            className="fixed inset-0 z-40 flex flex-col items-center justify-center px-6"
-            style={{ background: "rgba(251,250,247,0.96)", backdropFilter: "blur(8px)" }}
-          >
-            <motion.div
-              initial={{ scale: 0.9, y: 20 }}
-              animate={{ scale: 1, y: 0 }}
-              transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
-              className="text-center max-w-xs"
-            >
-              <div className="text-5xl mb-6" role="img" aria-label="heart">❤️</div>
-
-              <p className="text-xs tracking-[0.3em] uppercase mb-3"
-                style={{ color: "#8E8E93", fontFamily: "monospace" }}>
-                THAT'S THE WHOLE TAPE
-              </p>
-              <h2
-                style={{
-                  fontFamily: "'Playfair Display', Georgia, serif",
-                  fontStyle: "italic",
-                  fontSize: "28px",
-                  fontWeight: 700,
-                  color: "#1D1D1F",
-                  marginBottom: "10px",
-                  lineHeight: 1.2,
-                }}
-              >
-                Someone made this for you.
-              </h2>
-              <p className="text-sm mb-8" style={{ color: "#8E8E93", lineHeight: 1.6 }}>
-                Want to make one back?
-              </p>
-
-              {!isPreview && (
-                <a
-                  href={`/create?for=${encodeURIComponent(tape.senderName)}&from=${tape.publicId}`}
-                  onClick={() => trackClientEvent(CLIENT_EVENTS.MAKE_ONE_BACK_CLICKED, {
-                    tapeId: tape.publicId, senderName: tape.senderName,
-                  })}
-                  className="btn-primary w-full block text-center mb-3"
-                  style={{ textDecoration: "none" }}
-                >
-                  Make One Back ❤
-                </a>
-              )}
-              <button
-                onClick={() => {
-                  setTapeDone(false);
-                  playAt(0);
-                }}
-                className="text-xs"
-                style={{ color: "#8E8E93", fontFamily: "var(--font-inter, Inter, sans-serif)" }}
-              >
-                Listen again
-              </button>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* ── MAIN CONTENT — responsive layout ── */}
-      <div className="flex flex-col items-center pb-36 sm:pb-44 md:pb-48 min-h-screen px-3 sm:px-4 md:px-6">
-
-        {/* Header — responsive */}
+      {/* ── MAIN CONTENT ─────────────────────────────────────────────────── */}
+      <div
+        className={`mx-auto flex w-full max-w-5xl flex-col px-4 sm:px-6 lg:px-8 ${
+          inserted
+            ? "pb-[calc(210px+env(safe-area-inset-bottom))] sm:pb-[calc(170px+env(safe-area-inset-bottom))]"
+            : "pb-12"
+        }`}
+      >
+        {/* Top bar */}
         <motion.header
-          initial={{ opacity: 0, y: -12 }}
+          initial={{ opacity: 0, y: -10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.5, delay: 0.1 }}
-          className="w-full pt-3 sm:pt-5 pb-2 sm:pb-3 flex flex-col sm:flex-row items-center justify-between max-w-2xl mx-auto gap-1.5 sm:gap-0"
+          className="flex items-center justify-between gap-3 pt-4 sm:pt-6"
         >
-          <a
+          <Link
             href="/"
-            className="flex items-center gap-1.5 text-[9px] sm:text-xs tracking-[0.15em] sm:tracking-[0.2em] uppercase transition-opacity hover:opacity-60 order-1 sm:order-none"
-            style={{ color: "#8E8E93", fontFamily: "monospace" }}
+            aria-label="CASSETTE — home"
+            className="inline-flex items-center gap-2 rounded-full py-1 pr-2 text-ink-soft transition-opacity hover:opacity-70"
+            style={{ textDecoration: "none" }}
           >
-            <img src="/logo.png" alt="CASSETTE" className="h-4 sm:h-5 w-auto object-contain" />
-            <span>← CASSETTE</span>
-          </a>
-          <div className="text-center order-2 sm:order-1">
-            <p className="text-[8px] sm:text-[9px] tracking-[0.15em] sm:tracking-[0.2em] uppercase"
-              style={{ color: "#8E8E93", fontFamily: "monospace" }}>
-              a tape was made for
-            </p>
-            <h1
-              className="font-bold"
-              style={{
-                fontFamily: "'Playfair Display', Georgia, serif",
-                fontStyle: "italic",
-                fontSize: "clamp(14px, 4vw, 18px)",
-                color: "#1D1D1F",
-              }}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/logo.png" alt="" className="h-8 w-8 object-contain" />
+            <span className="font-mono text-[11px] font-bold uppercase tracking-[0.3em]">Cassette</span>
+          </Link>
+
+          {isPreview ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-marigold/60 bg-warm-white/80 px-3 py-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-henna">
+              <span className="h-1.5 w-1.5 rounded-full bg-marigold" aria-hidden="true" />
+              Preview
+            </span>
+          ) : (
+            <a
+              href={makeOneBackHref}
+              onClick={() => trackMakeOneBack("header")}
+              className="inline-flex h-10 items-center gap-1.5 rounded-full border border-hairline bg-warm-white/80 px-4 text-[13px] font-medium text-ink-soft transition-colors hover:border-marigold hover:text-ink"
+              style={{ textDecoration: "none", backdropFilter: "blur(4px)" }}
             >
-              {tape.recipientName || "You"}
-            </h1>
-          </div>
-          <p className="text-[8px] sm:text-xs order-3 sm:order-2" style={{ color: "#8E8E93", fontFamily: "monospace" }}>
-            by {tape.senderName.slice(0, 12)}
-          </p>
+              <span aria-hidden="true">+</span> Make a tape
+            </a>
+          )}
         </motion.header>
+
+        {/* Hero — who it's for */}
+        <motion.section
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.6, delay: 0.15, ease }}
+          className="mx-auto mt-7 flex max-w-2xl flex-col items-center text-center sm:mt-10"
+        >
+          <p className="m-0 font-mono text-[11px] font-bold uppercase tracking-[0.3em] text-muted">A tape made for</p>
+          <h1
+            className="m-0 mt-2 break-words italic text-ink"
+            style={{ fontFamily: DISPLAY_FONT, fontWeight: 800, fontSize: "clamp(36px, 10vw, 60px)", lineHeight: 1.04, letterSpacing: "-0.015em", maxWidth: "100%" }}
+          >
+            {recipientName}
+          </h1>
+          <p className="m-0 mt-3 max-w-full text-[15px] leading-relaxed text-ink-muted sm:text-base">
+            <span className="italic text-ink-soft" style={{ fontFamily: DISPLAY_FONT }}>&ldquo;{tapeTitle}&rdquo;</span>
+            <span className="mx-2 text-ink-faint" aria-hidden="true">·</span>
+            <span>from </span>
+            <span className="break-words" style={{ fontFamily: HANDWRITING_FONT, fontSize: "1.45em", fontWeight: 700, color: "var(--color-terracotta)", lineHeight: 1 }}>
+              {tape.senderName}
+            </span>
+          </p>
+
+          <ul className="m-0 mt-4 flex list-none flex-wrap items-center justify-center gap-2 p-0">
+            <MetaPill>{formatTrackCount(tracks.length)}</MetaPill>
+            {totalRuntime && <MetaPill>{totalRuntime}</MetaPill>}
+            {noteCount > 0 && <MetaPill>{noteCount} {noteCount === 1 ? "note" : "notes"}</MetaPill>}
+            {hasPlaylist && (
+              <li>
+                <PlaylistMetadataBadge
+                  playlistSourceId={tape.playlistSourceId}
+                  playlistSourceUrl={tape.playlistSourceUrl}
+                  playlistName={tape.playlistName}
+                  size="small"
+                />
+              </li>
+            )}
+          </ul>
+        </motion.section>
 
         {/* Graceful Resume Banner if interrupted by lock/backgrounding */}
         <AnimatePresence>
@@ -656,296 +538,207 @@ export default function TapeViewClient({ tape, isPreview = false }: Props) {
               initial={{ opacity: 0, y: -10, scale: 0.95 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="mt-3 flex items-center justify-between gap-3 px-4 py-2.5 rounded-full border shadow-sm"
-              style={{
-                background: "#FFFDF4",
-                borderColor: "#D4882A",
-                color: "#1D1D1F",
-              }}
+              className="mx-auto mt-4 flex items-center justify-between gap-3 rounded-full border border-marigold/50 bg-warm-white py-1.5 pl-4 pr-1.5 shadow-sm"
             >
-              <span className="text-xs font-medium" style={{ fontFamily: "var(--font-inter, sans-serif)" }}>
-                ⏸ Tape paused while you stepped away
-              </span>
+              <span className="text-xs font-medium text-ink-soft">Tape paused while you stepped away</span>
               <button
+                type="button"
                 onClick={() => {
                   void playbackController.play();
                   setInterruptedByBackground(false);
                 }}
-                className="text-xs font-semibold px-3 py-1 rounded-full text-white transition-all active:scale-95"
-                style={{ background: "#D4882A" }}
+                className="rounded-full px-4 text-xs font-semibold text-white transition-transform active:scale-95"
+                style={{ background: accentColor }}
               >
-                Resume ▶
+                Resume
               </button>
             </motion.div>
           )}
         </AnimatePresence>
 
-        {/* Playlist badge — shows if tape created from YouTube playlist */}
-        {(tape.playlistSourceId || tape.playlistName) && (
+        {/* ── Tape layout: one column on phones, two on desktop ─────────── */}
+        <div className="mt-7 grid grid-cols-1 gap-4 sm:mt-9 sm:gap-5 lg:mt-12 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] lg:grid-rows-[auto_auto_1fr] lg:gap-x-10 lg:gap-y-5">
+          {/* Cassette / deck */}
           <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ duration: 0.3, delay: 0.15 }}
-            className="mt-2 sm:mt-3"
+            initial={{ opacity: 0, scale: 0.94, y: 16 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            transition={{ duration: 0.6, delay: 0.2, ease }}
+            className="mx-auto w-full max-w-lg lg:col-start-1 lg:row-start-1 lg:max-w-none"
           >
-            <PlaylistMetadataBadge
-              playlistSourceId={tape.playlistSourceId}
-              playlistSourceUrl={tape.playlistSourceUrl}
-              playlistName={tape.playlistName}
-              size="small"
-            />
-          </motion.div>
-        )}
-
-        {/* Cassette + insert zone — responsive width */}
-        <motion.div
-          initial={{ opacity: 0, scale: 0.9, y: 16 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          transition={{ duration: 0.6, delay: 0.2, ease: [0.22, 1, 0.36, 1] }}
-          className="w-full max-w-md md:max-w-lg mt-3 sm:mt-5"
-        >
-          {inserted ? (
-            /* ── Already inserted — show cassette with flip button ── */
-            <CassetteObject
-              side={side}
-              isPlaying={isPlaying}
-              title={tape.title ?? "Untitled Tape"}
-              recipientName={tape.recipientName ?? "You"}
-              senderName={tape.senderName}
-              style={(tape.style ?? "cream") as TapeColorKey}
-              onFlipSide={() => handleSwitchSide(side === "A" ? "B" : "A")}
-              showFlipButton
-              progress={progress}
-              cassetteState={cassetteState}
-            />
-          ) : (
-            /* ── Not yet inserted — full deck insert animation ── */
-            <CassetteInsertDeck
-              tapeStyle={(tape.style ?? "cream") as TapeColorKey}
-              onInserted={() => {
-                setInserting(false);
-                setInserted(true);
-              }}
-            >
+            {inserted ? (
               <CassetteObject
                 side={side}
-                isPlaying={false}
-                title={tape.title ?? "Untitled Tape"}
-                recipientName={tape.recipientName ?? "You"}
+                isPlaying={isPlaying}
+                title={tapeTitle}
+                recipientName={recipientName}
                 senderName={tape.senderName}
                 style={(tape.style ?? "cream") as TapeColorKey}
-                showFlipButton={false}
-                progress={0}
-                cassetteState="idle"
+                onFlipSide={() => handleSwitchSide(side === "A" ? "B" : "A")}
+                showFlipButton
+                progress={progress}
+                cassetteState={cassetteState}
               />
-            </CassetteInsertDeck>
-          )}
-        </motion.div>
-
-        {/* Side A / B tabs — only shown when inserted */}
-        <AnimatePresence>
-          {inserted && (
-            <motion.div
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.4, delay: 0.1 }}
-              className="mt-3 sm:mt-4 flex rounded-full p-1 gap-1"
-              style={{
-                background: "#F3EFE7",
-                border: "1px solid #E8E5DF",
-              }}
-              role="tablist"
-              aria-label="Tape sides"
-            >
-              {(["A", "B"] as CassetteSide[]).map(s => (
-                <button
-                  key={s}
-                  onClick={() => handleSwitchSide(s)}
-                  role="tab"
-                  aria-selected={side === s}
-                  className="px-4 sm:px-6 py-2 sm:py-2 rounded-full text-xs font-semibold tracking-widest transition-all duration-200"
-                  style={{
-                    background: side === s ? "#1D1D1F" : "transparent",
-                    color: side === s ? "#FBFAF7" : "#8E8E93",
-                    fontFamily: "monospace",
-                    minHeight: "44px",
-                    display: "flex",
-                    alignItems: "center",
-                    touchAction: "manipulation",
-                  }}
-                >
-                  SIDE {s}
-                </button>
-              ))}
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {/* Track list — responsive */}
-        <AnimatePresence>
-          {inserted && (
-            <motion.div
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.4, delay: 0.2 }}
-              className="w-full max-w-md md:max-w-lg mt-3 sm:mt-4 px-0"
-            >
-              <TrackList
-                key={side}
-                tracks={playerTracks}
-                currentIndex={currentIndex}
-                isPlaying={isPlaying}
-                side={side}
-                onSelectTrack={handleSelectTrack}
-                accentColor={accentColor}
-                senderName={tape.senderName}
-                mediaAssetStates={mediaAssetStates}
-              />
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {/* Playlist metadata section — shows if tape created from YouTube playlist */}
-        <AnimatePresence>
-          {inserted && (tape.playlistSourceId || tape.playlistName) && (
-            <motion.div
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.3, delay: 0.25 }}
-              className="w-full max-w-md md:max-w-lg mt-3 sm:mt-4 px-0"
-            >
-              <PlaylistMetadataSection
-                playlistSourceId={tape.playlistSourceId}
-                playlistSourceUrl={tape.playlistSourceUrl}
-                playlistName={tape.playlistName}
-                senderName={tape.senderName}
-              />
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {/* J-card / Dedication — responsive, always available */}
-        <AnimatePresence>
-          {inserted && (
-            <motion.div
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.4, delay: 0.3 }}
-              className="w-full max-w-md md:max-w-lg mt-3 sm:mt-4 px-0"
-            >
-              <button
-                onClick={() => setShowDedication(v => !v)}
-                className="w-full flex items-center justify-between px-4 sm:px-5 py-3 rounded-2xl transition-all hover:opacity-90 shadow-xs cursor-pointer"
-                style={{
-                  background: "#FFFDF6",
-                  border: "1px solid #EDE8D0",
-                  boxShadow: "0 2px 8px rgba(0,0,0,0.04)",
-                  minHeight: "46px",
-                  touchAction: "manipulation",
+            ) : (
+              <CassetteInsertDeck
+                tapeStyle={(tape.style ?? "cream") as TapeColorKey}
+                onInserted={() => {
+                  setInserting(false);
+                  setInserted(true);
                 }}
               >
-                <div className="flex items-center gap-2">
-                  <span className="text-base select-none">💌</span>
-                  <span className="text-xs tracking-widest uppercase font-mono font-bold text-[#A07840]">
-                    Tape Dedication & Liner Notes
-                  </span>
-                </div>
-                <span className="text-xs font-mono text-[#8E8E93]">
-                  {showDedication ? "▲ Hide" : "▼ Read"}
-                </span>
-              </button>
+                <CassetteObject
+                  side={side}
+                  isPlaying={false}
+                  title={tapeTitle}
+                  recipientName={recipientName}
+                  senderName={tape.senderName}
+                  style={(tape.style ?? "cream") as TapeColorKey}
+                  showFlipButton={false}
+                  progress={0}
+                  cassetteState="idle"
+                />
+              </CassetteInsertDeck>
+            )}
+          </motion.div>
 
-              <AnimatePresence>
-                {showDedication && (
+          {/* Tracklist column */}
+          <div className="mx-auto flex w-full max-w-lg flex-col gap-3 lg:col-start-2 lg:row-span-3 lg:row-start-1 lg:max-w-none">
+            {inserted ? (
+              <>
+                <motion.div
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.4, delay: 0.1 }}
+                >
+                  <TapeSideTabs
+                    side={side}
+                    onChange={handleSwitchSide}
+                    summaries={sideSummaries}
+                    accentColor={accentColor}
+                    playingSide={playingSide}
+                    panelId="tape-tracklist"
+                    reduceMotion={reduceMotion}
+                  />
+                </motion.div>
+
+                <motion.div
+                  id="tape-tracklist"
+                  role="tabpanel"
+                  aria-labelledby={`side-tab-${side}`}
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.4, delay: 0.2 }}
+                >
+                  <AnimatePresence mode="wait" initial={false}>
+                    <TrackList
+                      key={side}
+                      tracks={playerTracks}
+                      currentIndex={currentIndex}
+                      isPlaying={isPlaying}
+                      side={side}
+                      onSelectTrack={handleSelectTrack}
+                      accentColor={accentColor}
+                      senderName={tape.senderName}
+                      mediaAssetStates={mediaAssetStates}
+                    />
+                  </AnimatePresence>
+                </motion.div>
+
+                {hasPlaylist && (
                   <motion.div
-                    initial={{ height: 0, opacity: 0 }}
-                    animate={{ height: "auto", opacity: 1 }}
-                    exit={{ height: 0, opacity: 0 }}
-                    transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.3, delay: 0.25 }}
+                  >
+                    <PlaylistMetadataSection
+                      playlistSourceId={tape.playlistSourceId}
+                      playlistSourceUrl={tape.playlistSourceUrl}
+                      playlistName={tape.playlistName}
+                      senderName={tape.senderName}
+                    />
+                  </motion.div>
+                )}
+              </>
+            ) : (
+              <SealedTracklist summaries={sideSummaries} noteCount={noteCount} accentColor={accentColor} />
+            )}
+          </div>
+
+          {/* Liner notes */}
+          {inserted && (
+            <motion.div
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.4, delay: 0.3 }}
+              className="mx-auto w-full max-w-lg lg:col-start-1 lg:row-start-2 lg:max-w-none"
+            >
+              <LinerNotes
+                dedication={tape.dedication}
+                senderName={tape.senderName}
+                recipientName={recipientName}
+                accentColor={accentColor}
+                defaultOpen={showDedication}
+              />
+            </motion.div>
+          )}
+
+          {/* Pass it on */}
+          {inserted && (
+            <motion.section
+              aria-label="Share or reply"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.4, delay: 0.35 }}
+              className="mx-auto w-full max-w-lg self-start rounded-[20px] border border-hairline bg-warm-white/90 p-4 sm:p-5 lg:col-start-1 lg:row-start-3 lg:max-w-none"
+              style={{ boxShadow: "0 10px 30px rgba(80,40,0,0.06)" }}
+            >
+              <AnimatePresence initial={false}>
+                {showMakeOne && !isPreview && (
+                  <motion.div
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: "auto" }}
+                    exit={{ opacity: 0, height: 0 }}
+                    transition={{ duration: 0.4, ease }}
                     className="overflow-hidden"
                   >
-                    <div
-                      className="px-5 py-5 rounded-b-2xl border border-t-0 border-[#EDE8D0] shadow-sm"
-                      style={{ background: "#FEFDF8" }}
-                    >
-                      <p
-                        className="text-sm sm:text-base leading-relaxed"
-                        style={{
-                          color: "#3D2010",
-                          fontFamily: "'Playfair Display', Georgia, serif",
-                          fontStyle: "italic",
-                          lineHeight: "1.8",
-                        }}
+                    <div className="mb-4 flex flex-col gap-3 border-b border-dashed border-hairline pb-4 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="min-w-0">
+                        <p className="m-0 text-[15px] italic text-ink" style={{ fontFamily: DISPLAY_FONT, fontWeight: 700 }}>
+                          Send one back?
+                        </p>
+                        <p className="m-0 mt-0.5 text-[13px] text-ink-muted">Make a tape for {tape.senderName} — no sign-up.</p>
+                      </div>
+                      <a
+                        href={makeOneBackHref}
+                        onClick={() => trackMakeOneBack("inline")}
+                        className="btn-primary flex-shrink-0 text-sm"
+                        style={{ textDecoration: "none", padding: "12px 22px" }}
                       >
-                        {tape.dedication ? (
-                          <>&ldquo;{tape.dedication}&rdquo;</>
-                        ) : (
-                          <>&ldquo;A mixtape curated with love for {tape.recipientName || "You"}. Recorded on Side A & Side B with special songs & voice notes.&rdquo;</>
-                        )}
-                      </p>
-                      <p className="text-xs mt-3 font-mono font-medium text-[#A07840]">
-                        — With love, {tape.senderName}
-                      </p>
+                        Make one back
+                      </a>
                     </div>
                   </motion.div>
                 )}
               </AnimatePresence>
-            </motion.div>
-          )}
-        </AnimatePresence>
 
-        {/* Share button */}
-        <AnimatePresence>
-          {inserted && (
-            <motion.div
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.4, delay: 0.35 }}
-              className="mt-6 flex gap-3 flex-wrap items-center justify-center"
-            >
-              <ShareButton
-                title={tape.title ?? "A tape was made for you"}
-                senderName={tape.senderName}
-                publicId={tape.publicId}
-                tapeId={tape.id}
-              />
-              {!isPreview && (
-                <ReportTapeButton tapeId={tape.id} publicId={tape.publicId} />
-              )}
-            </motion.div>
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
+                  <p className="m-0 font-mono text-[10px] font-bold uppercase tracking-[0.22em] text-muted">Pass it on</p>
+                  <p className="m-0 mt-0.5 text-[13px] text-ink-muted">Know someone who&apos;d love this tape? Send them the link.</p>
+                </div>
+                <div className="flex flex-shrink-0 items-center justify-between gap-2 sm:justify-end">
+                  <ShareButton
+                    title={tape.title ?? "A tape was made for you"}
+                    senderName={tape.senderName}
+                    publicId={tape.publicId}
+                    tapeId={tape.id}
+                  />
+                  {!isPreview && <ReportTapeButton tapeId={tape.id} publicId={tape.publicId} />}
+                </div>
+              </div>
+            </motion.section>
           )}
-        </AnimatePresence>
-
-        {/* Make One Back */}
-        <AnimatePresence>
-          {showMakeOne && !isPreview && (
-            <motion.div
-              initial={{ opacity: 0, y: 16 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0 }}
-              transition={{ delay: 0.3, duration: 0.5 }}
-              className="mt-6 pb-6"
-            >
-              <a
-                href={`/create?for=${encodeURIComponent(tape.senderName)}&from=${tape.publicId}`}
-                onClick={() => trackClientEvent(CLIENT_EVENTS.MAKE_ONE_BACK_CLICKED, {
-                  tapeId: tape.publicId,
-                  senderName: tape.senderName,
-                })}
-                className="btn-primary text-sm inline-flex items-center gap-2 px-6 py-3 rounded-xl shadow-md"
-                style={{ textDecoration: "none" }}
-              >
-                <span>Make a Tape for {tape.senderName}</span>
-                <span>❤️</span>
-              </a>
-            </motion.div>
-          )}
-        </AnimatePresence>
+        </div>
       </div>
 
       {/* End of Content wrapper */}
@@ -965,6 +758,122 @@ export default function TapeViewClient({ tape, isPreview = false }: Props) {
           accentColor={accentColor}
         />
       )}
+
+      {/* Listening "moments" sit outside the content stacking context so they
+          cover the fixed player bar. */}
+      {/* ── SIDE A DONE ─────────────────────────────────────────────────── */}
+      <TapeMomentSheet
+        open={sideADone}
+        kicker="Side A is done"
+        title="Flip the tape."
+        body={`Side B is waiting — ${sideSummaries.B.count} more ${sideSummaries.B.count === 1 ? "track" : "tracks"} from ${tape.senderName}.`}
+        art={<MiniCassetteArt accentColor={accentColor} side="B" />}
+        primary={{ label: "Flip to Side B", onClick: handleFlipRitual }}
+        secondary={{ label: "Stay on Side A", onClick: () => setSideADone(false) }}
+        onDismiss={() => setSideADone(false)}
+        reduceMotion={reduceMotion}
+      />
+
+      {/* ── FLIP RITUAL OVERLAY ─────────────────────────────────────────── */}
+      <AnimatePresence>
+        {showFlipRitual && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.3 }}
+            className="fixed inset-0 z-[60] flex items-center justify-center"
+            style={{ background: "rgba(250,246,239,0.97)", backdropFilter: "blur(6px)" }}
+            role="status"
+            aria-live="polite"
+          >
+            <div className="text-center max-w-sm w-full px-6 flex flex-col items-center">
+              <motion.div
+                animate={
+                  reduceMotion ? {} :
+                  flipPhase === "ejecting" ? { y: [0, -36], scale: [1, 1.04] } :
+                  flipPhase === "flipped" ? { rotateY: 180, scale: 1.04 } :
+                  flipPhase === "inserting" ? { y: [-36, 0], rotateY: 180, scale: [1.04, 1] } :
+                  { rotateY: 180 }
+                }
+                transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
+                style={{ perspective: 900, transformStyle: "preserve-3d" }}
+                className="w-full"
+              >
+                <CassetteObject
+                  side={flipPhase === "ejecting" ? "A" : "B"}
+                  isPlaying={false}
+                  title={tapeTitle}
+                  recipientName={recipientName}
+                  senderName={tape.senderName}
+                  style={(tape.style ?? "cream") as TapeColorKey}
+                  showFlipButton={false}
+                  progress={0}
+                  cassetteState="flipping"
+                />
+              </motion.div>
+
+              <motion.p
+                key={flipPhase}
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0 }}
+                className="mt-7 inline-flex items-center gap-2 rounded-full border border-hairline bg-warm-white px-4 py-2 font-mono text-xs font-semibold uppercase tracking-[0.18em] text-ink-soft"
+              >
+                <span className="h-1.5 w-1.5 rounded-full" style={{ background: accentColor }} aria-hidden="true" />
+                {flipPhase === "ejecting" && "Ejecting Side A"}
+                {flipPhase === "flipped" && "Flipping to Side B"}
+                {flipPhase === "inserting" && "Seating Side B"}
+                {flipPhase === "done" && "Ready for Side B"}
+              </motion.p>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* ── END OF TAPE ─────────────────────────────────────────────────── */}
+      <TapeMomentSheet
+        open={tapeDone}
+        kicker="That's the whole tape"
+        title={`${tape.senderName} made this for you.`}
+        body={isPreview ? "This is what your listener will see at the end." : "Every song was picked with you in mind. Want to send one back?"}
+        art={<HeartStamp accentColor={accentColor} />}
+        primary={
+          isPreview
+            ? { label: "Listen again", onClick: () => { setTapeDone(false); playAt(0); } }
+            : { label: `Make one back for ${tape.senderName}`, href: makeOneBackHref, onClick: () => trackMakeOneBack("end_of_tape") }
+        }
+        secondary={
+          isPreview
+            ? { label: "Close", onClick: () => setTapeDone(false) }
+            : { label: "Listen again", onClick: () => { setTapeDone(false); playAt(0); } }
+        }
+        onDismiss={() => setTapeDone(false)}
+        reduceMotion={reduceMotion}
+      />
+
+    </div>
+  );
+}
+
+function MetaPill({ children }: { children: React.ReactNode }) {
+  return (
+    <li className="inline-flex items-center rounded-full border border-hairline-mid bg-warm-white/80 px-3 py-1 font-mono text-[11px] font-medium text-ink-soft">
+      {children}
+    </li>
+  );
+}
+
+function HeartStamp({ accentColor }: { accentColor: string }) {
+  return (
+    <div
+      aria-hidden="true"
+      className="flex h-[72px] w-[72px] items-center justify-center rounded-md bg-warm-white"
+      style={{ boxShadow: `0 0 0 1.5px #FFFDF8, 0 0 0 3px ${accentColor}, 0 4px 14px rgba(80,40,0,0.12)`, transform: "rotate(-4deg)" }}
+    >
+      <svg width="34" height="34" viewBox="0 0 24 24" fill={accentColor}>
+        <path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.7 4.5c2.1 0 3.6 1.1 4.3 2.4.7-1.3 2.2-2.4 4.3-2.4 3.7 0 5.8 3.9 4.3 7.3C19.5 16.4 12 21 12 21z" />
+      </svg>
     </div>
   );
 }
