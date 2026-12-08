@@ -1,17 +1,49 @@
 /**
  * GET /api/search
- * Search for songs from YouTube and local library
- * 
- * Query params:
- * - q: search query
- * - source: 'youtube' | 'library' | 'all'
- * - limit: max results (default 20, max 50)
+ *
+ * Two contracts share this route:
+ *
+ * 1. Song picker in the tape editor (YoutubeSearchBar):
+ *      ?title=<query or pasted video id>[&artist=...]
+ *    -> { results: [{ videoId, title, channelTitle, thumbnailUrl, durationSec }] }
+ *
+ * 2. Song search library page (SongSearchLibrary):
+ *      ?q=<query>&source=youtube|library|all&limit=20
+ *    -> { query, source, count, songs: [...] }
  */
 
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/app/lib/prisma';
+import { searchYouTubeTrack } from '@/app/lib/youtube-enhanced';
+import { checkRateLimitSimple } from '@/app/lib/rate-limit';
 
-// You'll need to implement YouTube search
+/** Tape-editor song search: playable YouTube videos with durations. */
+async function handleTrackSearch(request: NextRequest, title: string) {
+  // Rate limiting: 30 searches per IP per minute
+  const ip =
+    request.headers.get('x-forwarded-for')?.split(',')[0].trim() ||
+    request.headers.get('x-real-ip') ||
+    'unknown';
+
+  if (!checkRateLimitSimple(`search:${ip}`, 30, 60_000)) {
+    return NextResponse.json(
+      { error: 'Too many searches. Please try again in a moment.' },
+      { status: 429, headers: { 'Retry-After': '60' } }
+    );
+  }
+
+  const artist = request.nextUrl.searchParams.get('artist')?.trim();
+
+  try {
+    const results = await searchYouTubeTrack(title, artist || undefined);
+    return NextResponse.json({ results });
+  } catch (error) {
+    console.error('[search] Track search error:', error);
+    return NextResponse.json({ error: 'Search failed' }, { status: 500 });
+  }
+}
+
+// Library page: plain YouTube search
 async function searchYouTube(query: string, limit: number) {
   try {
     const apiKey = process.env.YOUTUBE_API_KEY;
@@ -86,8 +118,14 @@ async function searchLibrary(query: string, limit: number) {
 }
 
 export async function GET(request: NextRequest) {
+  const searchParams = request.nextUrl.searchParams;
+
+  const title = searchParams.get('title')?.trim();
+  if (title) {
+    return handleTrackSearch(request, title);
+  }
+
   try {
-    const searchParams = request.nextUrl.searchParams;
     const query = searchParams.get('q');
     const source = (searchParams.get('source') || 'all') as 'youtube' | 'library' | 'all';
     const limit = Math.min(parseInt(searchParams.get('limit') || '20'), 50);
